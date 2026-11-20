@@ -1,0 +1,3 @@
+[submodule "lmarchery-core"]
+	path = shared/lmarchery
+	url = git@github.com:LounaMaili/LMarchery.git

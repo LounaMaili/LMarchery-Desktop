@@ -1,0 +1,454 @@
+package com.lmarchery.desktop
+
+import androidx.compose.foundation.VerticalScrollbar
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollbarAdapter
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import com.lmarchery.core.model.scoring.ScoreDecisionKind
+import com.lmarchery.core.model.session.*
+import com.lmarchery.core.model.time.SessionDateTime
+import com.lmarchery.core.scoring.configured.EndConfigurationOrigin
+import com.lmarchery.core.scoring.mixed.MixedScoringException
+import com.lmarchery.core.scoring.mixed.ScoringTotals
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.swing.Swing
+import kotlinx.coroutines.withContext
+import java.awt.Dimension
+import java.nio.file.Path
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import javax.swing.JFileChooser
+import javax.swing.JFrame
+import javax.swing.filechooser.FileNameExtensionFilter
+
+private val ink = Color(0xff132b2e)
+private val teal = Color(0xff17634f)
+private val paper = Color(0xfffaf9f4)
+private val line = Color(0xffdce3da)
+private val quiet = Color(0xff4c6360)
+private val validBackground = Color(0xffe3f1e9)
+private val draftBackground = Color(0xfff4ebdd)
+private val french = Locale.FRANCE
+private val civilFormatter = DateTimeFormatter.ofPattern("dd MMM uuuu · HH:mm", french)
+
+fun main(args: Array<String>) = application {
+    Window(
+        onCloseRequest = ::exitApplication,
+        title = "LMarchery Desktop",
+        state = rememberWindowState(width = 1180.dp, height = 800.dp),
+    ) {
+        SideEffect { window.minimumSize = Dimension(810, 520) }
+        MaterialTheme(colorScheme = lightColorScheme(
+            primary = teal, onPrimary = Color.White, surface = paper, onSurface = ink,
+            background = paper, onBackground = ink, outlineVariant = line,
+        )) {
+            DesktopReader(window, args.firstOrNull())
+        }
+    }
+}
+
+@Composable
+private fun DesktopReader(window: JFrame, initialFile: String?) {
+    val reader = remember { ArchiveReader() }
+    val scope = rememberCoroutineScope()
+    var result by remember { mutableStateOf<OpenArchiveResult?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var selectedId by remember { mutableStateOf<String?>(null) }
+
+    suspend fun open(path: Path) {
+        val opened = withContext(Dispatchers.IO) { reader.open(path) }
+        result = opened
+        selectedId = (opened as? OpenArchiveResult.Opened)?.archive?.sessions?.firstOrNull()?.header?.uuid
+    }
+
+    LaunchedEffect(initialFile) {
+        if (initialFile != null) {
+            busy = true
+            try {
+                open(Path.of(initialFile))
+            } catch (_: java.nio.file.InvalidPathException) {
+                result = OpenArchiveResult.Rejected("Le chemin fourni est invalide.", "FILE_PATH")
+            } finally { busy = false }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(paper)) {
+        Row(
+            Modifier.fillMaxWidth().background(ink).padding(horizontal = 28.dp, vertical = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("LMarchery Desktop", style = MaterialTheme.typography.titleLarge, color = Color.White,
+                fontWeight = FontWeight.SemiBold)
+            Button(enabled = !busy, onClick = {
+                if (!busy) {
+                    busy = true
+                    scope.launch {
+                        try {
+                            val file = withContext(Dispatchers.Swing) {
+                                val chooser = JFileChooser().apply {
+                                    dialogTitle = "Ouvrir une sauvegarde LMarchery"
+                                    fileFilter = FileNameExtensionFilter("Sauvegarde JSON LMarchery", "json")
+                                    fileSelectionMode = JFileChooser.FILES_ONLY
+                                    isMultiSelectionEnabled = false
+                                }
+                                if (chooser.showOpenDialog(window) == JFileChooser.APPROVE_OPTION) {
+                                    chooser.selectedFile.toPath()
+                                } else null
+                            }
+                            if (file != null) open(file)
+                        } finally { busy = false }
+                    }
+                }
+            }) { Text("Ouvrir une sauvegarde…") }
+        }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        when (val current = result) {
+            null -> MessagePanel(
+                "Consulter une sauvegarde",
+                "Ouvrez un fichier JSON LMarchery V1 à V4 pour retrouver les séances, les volées et les scores enregistrés.",
+            )
+            is OpenArchiveResult.Rejected -> MessagePanel(
+                current.message,
+                listOfNotNull(current.code, current.path, current.detail).joinToString(" · "),
+            )
+            is OpenArchiveResult.Opened -> ArchiveScreen(current.archive, selectedId) { selectedId = it }
+        }
+    }
+}
+
+@Composable
+private fun MessagePanel(title: String, detail: String) {
+    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+        Column(Modifier.widthIn(max = 530.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, style = MaterialTheme.typography.headlineSmall)
+            Text(detail, color = quiet, style = MaterialTheme.typography.bodyLarge)
+        }
+    }
+}
+
+@Composable
+private fun ArchiveScreen(archive: OpenedArchive, selectedId: String?, select: (String) -> Unit) {
+    val selected = remember(archive, selectedId) { archive.sessions.find { it.header.uuid == selectedId } }
+    Row(Modifier.fillMaxSize()) {
+        Column(Modifier.width(278.dp).fillMaxHeight().background(Color(0xffeff2ed))) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Séances", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text(archive.filename, style = MaterialTheme.typography.bodySmall, color = quiet,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("JSON V" + archive.version + " · " + archive.sessions.size + " séance(s) · Lecture seule",
+                    style = MaterialTheme.typography.bodySmall, color = quiet)
+            }
+            HorizontalDivider(color = line)
+            LazyColumn(contentPadding = PaddingValues(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                items(archive.sessions, key = { it.header.uuid }) { session ->
+                    val entry = session.header
+                    val active = entry.uuid == selectedId
+                    Surface(
+                        onClick = { select(entry.uuid) }, color = if (active) validBackground else Color.Transparent,
+                        shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(entry.title, color = ink, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(entry.date.localDateTime.format(civilFormatter) + " · " + entry.status.label(),
+                                style = MaterialTheme.typography.bodySmall, color = quiet)
+                        }
+                    }
+                }
+            }
+        }
+        VerticalDivider(color = line)
+        if (selected == null) {
+            MessagePanel("Aucune séance", "Cette sauvegarde est valide et ne contient aucune séance.")
+        } else {
+            key(archive, selected.header.uuid) { SessionScreen(selected, archive.catalog) }
+        }
+    }
+}
+
+@Composable
+private fun SessionScreen(source: SessionSource, catalog: EquipmentCatalog?) {
+    val result by produceState<Result<SessionAnalysis>?>(null, source) {
+        value = withContext(Dispatchers.Default) {
+            try { Result.success(analyzeSession(source)) }
+            catch (error: MixedScoringException) { Result.failure(error) }
+        }
+    }
+    val analysis = result?.getOrNull()
+    val issue = result?.exceptionOrNull()
+    var expandedEnd by remember { mutableStateOf<String?>(null) }
+    val list = rememberLazyListState()
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = list, modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 26.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                SessionHeading(source.header, catalog)
+            }
+            when {
+                issue != null -> item { Text("Statistiques indisponibles · " + issue.message, color = MaterialTheme.colorScheme.error) }
+                analysis == null -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                else -> {
+                    item {
+                        Text(
+                            (if (source is SessionSource.Legacy) "Configuration de séance · " else "Configuration initiale · ") +
+                                analysis.sessionConfiguration.shortLabel(),
+                            style = MaterialTheme.typography.bodyMedium, color = quiet,
+                        )
+                    }
+                    item { Summary(analysis) }
+                    if (analysis.heterogeneous) {
+                        item { Text("Résultats par configuration exacte", style = MaterialTheme.typography.titleMedium) }
+                        items(analysis.summary.groups) { group ->
+                            Panel {
+                                Text(group.configuration.shortLabel(), fontWeight = FontWeight.SemiBold)
+                                Text(group.configuration.editionLabel(), style = MaterialTheme.typography.bodySmall, color = quiet)
+                                Text("Validées · " + group.totals.validated.describe() +
+                                    "   |   Provisoires · " + group.totals.provisional.describe())
+                                if (group.totals.validated.endCount > 0) Maximums(group.totals.validated)
+                                if (group.totals.provisional.endCount > 0) {
+                                    Text("Plafonds provisoires · capacité " + group.totals.provisional.recordedCapacityMaximum +
+                                        " pts · flèches actives " + group.totals.provisional.recordedArrowMaximum + " pts",
+                                        style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
+                    }
+                    item { EndTableHeading() }
+                    if (analysis.ends.isEmpty()) item { Text("Aucune volée enregistrée.", color = quiet) }
+                    analysis.ends.forEach { end ->
+                        item(key = "end/" + end.end.uuid) {
+                            EndTableRow(end, expandedEnd == end.end.uuid) {
+                                expandedEnd = if (expandedEnd == end.end.uuid) null else end.end.uuid
+                            }
+                        }
+                        if (expandedEnd == end.end.uuid) {
+                            item(key = "details/" + end.end.uuid) { EndDetails(end) }
+                            val cancelled = end.end.cancellations.associateBy { it.impactUuid }
+                            items(end.end.impacts, key = { "impact/" + it.uuid }) { impact ->
+                                ImpactRow(impact, cancelled[impact.uuid])
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        VerticalScrollbar(
+            adapter = rememberScrollbarAdapter(list),
+            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 6.dp),
+        )
+    }
+}
+
+@Composable
+private fun SessionHeading(header: SessionHeader, catalog: EquipmentCatalog?) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(header.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+        Text(header.date.label() + " · " + header.status.label(), color = quiet, style = MaterialTheme.typography.bodyMedium)
+        val details = listOfNotNull(header.location, header.plannedEnds?.let { "Volées prévues · " + it })
+        if (details.isNotEmpty()) Text(details.joinToString(" · "), color = quiet)
+        header.notes?.let { Text(it) }
+        if (catalog == null) {
+            Text("Catalogue matériel absent du format V1.", style = MaterialTheme.typography.bodySmall, color = quiet)
+        }
+        header.bowUuid?.let { Text("Arc · " + (catalog?.bowName(it) ?: "Référence non résolue : " + it),
+            style = MaterialTheme.typography.bodySmall) }
+        header.arrowSetUuid?.let { Text("Flèches · " + (catalog?.arrowSetName(it) ?: "Référence non résolue : " + it),
+            style = MaterialTheme.typography.bodySmall) }
+    }
+}
+
+@Composable
+private fun Summary(analysis: SessionAnalysis) {
+    val totals = analysis.summary.totals
+    val validated = totals.validated
+    val legacy = analysis.legacy
+    Panel {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            ScoreTile("Score validé", legacy?.totalScore?.toLong() ?: validated.score, validated,
+                validBackground, Modifier.weight(1f))
+            ScoreTile("Score provisoire", totals.provisional.score, totals.provisional,
+                draftBackground, Modifier.weight(1f))
+        }
+        Text("Enregistrés · " + totals.recorded.endCount + " volée(s) · " +
+            totals.recorded.impactCount + " flèche(s) active(s) · " +
+            (analysis.ends.sumOf { it.end.impacts.size } - totals.recorded.impactCount) + " annulée(s)",
+            color = quiet, style = MaterialTheme.typography.bodyMedium)
+        HorizontalDivider(color = line)
+        Text("Indicateurs des volées validées", fontWeight = FontWeight.SemiBold)
+        Text("Moyenne / flèche " + (legacy?.averagePerArrow ?: validated.averagePerArrow).formatted() +
+            "   ·   Moyenne / volée " + (legacy?.averagePerEnd ?: validated.averagePerEnd).formatted())
+        Text("10 · " + analysis.validatedTens + "    9 · " + (legacy?.nineCount ?: validated.nineCount) +
+            "    X · " + (legacy?.xCount ?: validated.xCount) + "    M · " +
+            (legacy?.missCount ?: validated.missCount) +
+            (if (analysis.heterogeneous) "" else "    Au maximum du profil · " +
+                (legacy?.maxScoreCount ?: validated.maxScoreCount)))
+        if (analysis.heterogeneous) {
+            Text("Configurations différentes · les totaux sont descriptifs. Les maximums et pourcentages figurent par configuration.",
+                style = MaterialTheme.typography.bodyMedium, color = quiet)
+        } else {
+            Maximums(validated)
+        }
+    }
+}
+
+@Composable
+private fun ScoreTile(title: String, score: Long, totals: ScoringTotals, color: Color, modifier: Modifier) {
+    Surface(modifier, color = color, shape = RoundedCornerShape(8.dp)) {
+        Column(Modifier.padding(14.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(score.toString(), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold)
+            Text(totals.endCount.toString() + " volée(s) · " + totals.impactCount + " flèche(s) active(s)",
+                style = MaterialTheme.typography.bodySmall, color = quiet)
+        }
+    }
+}
+
+@Composable
+private fun Maximums(totals: ScoringTotals) {
+    Text("Maximum validé · capacité " + totals.recordedCapacityMaximum +
+        " pts · flèches actives " + totals.recordedArrowMaximum + " pts",
+        style = MaterialTheme.typography.bodyMedium)
+    Text("Sur les flèches actives des volées validées · " + totals.percentageOfRecordedArrows.formattedPercent(),
+        style = MaterialTheme.typography.bodySmall, color = quiet)
+}
+
+@Composable
+private fun EndTableHeading() {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Volées", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+            Text("Volée", Modifier.weight(0.7f), color = quiet)
+            Text("Profil / distance", Modifier.weight(2.1f), color = quiet)
+            Text("Flèches actives", Modifier.weight(1f), color = quiet)
+            Text("Score", Modifier.weight(0.65f), color = quiet)
+        }
+    }
+}
+
+@Composable
+private fun EndTableRow(row: EndReading, selected: Boolean, onClick: () -> Unit) {
+    val end = row.end
+    Surface(onClick = onClick, color = if (selected) validBackground else Color.White,
+        shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(0.7f)) {
+                Text("#" + end.index, fontWeight = FontWeight.SemiBold)
+                Text(end.status.label(), style = MaterialTheme.typography.bodySmall, color = quiet)
+            }
+            Column(Modifier.weight(2.1f)) {
+                Text(row.configuration.targetType.name)
+                Text(row.configuration.distanceM.toString() + " m · " + row.configuration.countLabel(),
+                    style = MaterialTheme.typography.bodySmall, color = quiet)
+            }
+            Text(row.totals.impactCount.toString(), Modifier.weight(1f))
+            Text(if (row.totals.impactCount == 0L) "—" else row.totals.score.toString(), Modifier.weight(0.65f),
+                fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun EndDetails(row: EndReading) {
+    Panel {
+        Text("Volée " + row.end.index + " · " + row.end.status.label(), fontWeight = FontWeight.SemiBold)
+        Text(row.configuration.shortLabel(), style = MaterialTheme.typography.bodyMedium)
+        Text(row.configuration.editionLabel(), style = MaterialTheme.typography.bodySmall, color = quiet)
+        Text(row.origin.label(), style = MaterialTheme.typography.bodySmall, color = quiet)
+        Text("Maximum de capacité · " + row.totals.recordedCapacityMaximum +
+            " pts   |   Maximum sur les flèches actives · " + row.totals.recordedArrowMaximum + " pts")
+        row.end.notes?.let { Text(it) }
+        if (row.end.impacts.isEmpty()) Text("Aucun impact enregistré.", color = quiet)
+    }
+}
+
+@Composable
+private fun ImpactRow(impact: ArrowImpact, cancellation: ImpactCancellation?) {
+    val provenance = impact.finalScoreDecision.provenance
+    val score = when {
+        impact.isX -> "X (" + impact.scoreFinal + ")"
+        impact.isMiss -> "M"
+        else -> impact.scoreFinal.toString()
+    }
+    Panel {
+        Text("Flèche #" + impact.index + " · " + score + if (cancellation != null) " · Annulée" else "",
+            fontWeight = FontWeight.SemiBold)
+        Text("Calculé " + impact.scoreCalculated + " · Final " + impact.scoreFinal + " · " +
+            when (provenance.kind) {
+                ScoreDecisionKind.GEOMETRY -> "Géométrie"
+                ScoreDecisionKind.BOUNDARY_JUDGMENT -> "Jugement de cordon"
+                ScoreDecisionKind.EXCEPTIONAL_CORRECTION -> "Correction exceptionnelle"
+            }, style = MaterialTheme.typography.bodySmall, color = quiet)
+        provenance.reason?.let { Text(it) }
+        provenance.decidedAt?.let { Text(it.toString(), style = MaterialTheme.typography.bodySmall) }
+        impact.note?.let { Text(it) }
+        if (impact.repositions.isNotEmpty()) {
+            Text("Repositionnements conservés · " + impact.repositions.size, style = MaterialTheme.typography.bodySmall)
+        }
+        if (cancellation != null) {
+            Text("Saisie par erreur · " + cancellation.cancelledAt, style = MaterialTheme.typography.bodySmall)
+            cancellation.comment?.let { Text(it) }
+        }
+    }
+}
+
+@Composable
+private fun Panel(content: @Composable ColumnScope.() -> Unit) {
+    Surface(Modifier.fillMaxWidth(), color = Color.White, shape = RoundedCornerShape(10.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
+    }
+}
+
+private fun EndConfiguration.shortLabel(): String =
+    targetType.name + " · " + distanceM + " m · " + countLabel() + " · " +
+        (if (isIndoor) "Salle" else "Extérieur") + " · " +
+        when (scoringMode) {
+            ScoringMode.TRAINING -> "Entraînement"
+            ScoringMode.COMPETITION -> "Compétition"
+            ScoringMode.MANUAL_CORDON -> "Cordon manuel"
+        }
+
+private fun EndConfiguration.countLabel(): String =
+    if (arrowCountMode == ArrowCountMode.FREE) "Libre" else arrowCountPerEnd.toString() + " flèche(s)"
+
+private fun EndConfiguration.editionLabel(): String =
+    "Profil " + targetType.uuid + " · édition " + (regulatoryEdition ?: "non déclarée")
+
+private fun SessionDateTime.label(): String = localDateTime.format(civilFormatter) + " · " + zoneId.id + " (" + offset + ")"
+private fun SessionStatus.label(): String = when (this) {
+    SessionStatus.DRAFT -> "Brouillon"
+    SessionStatus.IN_PROGRESS -> "En cours"
+    SessionStatus.COMPLETED -> "Terminée"
+}
+private fun EndStatus.label(): String = if (this == EndStatus.VALIDATED) "Validée" else "Provisoire"
+private fun EndConfigurationOrigin?.label(): String = when (this) {
+    null -> "Configuration de la séance historique"
+    EndConfigurationOrigin.Initial -> "Configuration initiale"
+    is EndConfigurationOrigin.Inherited -> "Héritée de la volée " + previousEndUuid
+    EndConfigurationOrigin.Explicit -> "Configuration explicite"
+    EndConfigurationOrigin.LegacyDerived -> "Configuration dérivée de l’historique"
+}
+
+private fun ScoringTotals.describe(): String = score.toString() + " pts · " + endCount +
+    " volée(s) · " + impactCount + " flèche(s)"
+private fun Double?.formatted(): String = this?.let { String.format(french, "%.2f", it) } ?: "—"
+private fun Double?.formattedPercent(): String = this?.let { String.format(french, "%.1f %%", it) } ?: "—"

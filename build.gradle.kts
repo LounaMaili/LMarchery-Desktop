@@ -1,0 +1,57 @@
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+
+plugins {
+    kotlin("jvm") version "2.0.21"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.0.21"
+    id("org.jetbrains.compose") version "1.7.3"
+}
+
+version = "0.1.0"
+kotlin.jvmToolchain(21)
+
+val coreRevision = file("gradle/lmarchery-core.ref").readText().trim()
+subprojects {
+    if (path.startsWith(":core:")) {
+        version = coreRevision
+        layout.buildDirectory.set(rootProject.layout.buildDirectory.dir("shared/" + name))
+        tasks.withType<Jar>().configureEach {
+            manifest.attributes("Implementation-Version" to coreRevision)
+        }
+    }
+}
+
+allprojects {
+    tasks.withType<Test>().configureEach { useJUnitPlatform() }
+}
+
+dependencies {
+    implementation(project(":core:export"))
+    implementation(compose.desktop.currentOs)
+    implementation(compose.material3)
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.9.0")
+    testImplementation(kotlin("test-junit5"))
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+sourceSets.test {
+    resources.srcDir("shared/lmarchery/core/export/src/test/resources")
+}
+
+compose.desktop {
+    application {
+        mainClass = "com.lmarchery.desktop.MainKt"
+        nativeDistributions {
+            targetFormats(TargetFormat.Rpm, TargetFormat.Deb, TargetFormat.Msi)
+            packageName = "LMarcheryDesktop"
+            packageVersion = project.version.toString()
+            modules("java.desktop", "java.logging", "jdk.localedata", "jdk.unsupported")
+        }
+    }
+}
+
+tasks.register<JavaExec>("writeDemoArchive") {
+    description = "Génère une archive V4 synthétique pour la recette graphique D1."
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass = "com.lmarchery.desktop.DemoArchiveKt"
+    args(layout.buildDirectory.file("demo/d1-synthetique.lmarchery.json").get().asFile.absolutePath)
+}

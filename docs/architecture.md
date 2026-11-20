@@ -1,34 +1,48 @@
 # Architecture initiale — LMarchery Desktop
 
-**Statut : proposition, dépôt documentaire initial.** Aucun exécutable, moteur photo ou protocole live n'est encore livré.
+**Statut D1.** Lecteur et statistiques de séance disponibles sur Fedora. Les phases Photo et Live restent à l’étude.
 
 ## Objectif produit
 
 Application Linux et Windows dédiée à la consultation, l'analyse et à terme à l'accompagnement d'un archer par un coach. Android conserve le rôle de saisie, de caméra et de stockage primaire pendant la séance. Le desktop peut rester fermé ou déconnecté : la saisie Android doit toujours continuer sans latence supplémentaire.
 
-## Premier périmètre livrable : hors ligne
+## Architecture D1
 
-- Sélectionner un fichier de sauvegarde `.lmarchery.json` V1 ou V2 ; analyser et afficher séances, profils, volées, impacts, jugements manuels, traces de repositionnement, notes et matériel disponible.
-- Afficher un blason à partir du profil exact stocké et des coordonnées normalisées ; jamais reconstruire le profil à partir d'un simple nom ou diamètre.
-- Navigation séance → volée → blason, scores finaux et provenance des corrections, tableaux et comparaisons de groupements, sans inférer de « score officiel ».
-- Lecture seule initialement, sans modification de l'archive source. Refuser les versions inconnues ou archives incomplètes, afficher les diagnostics. Ne jamais masquer les erreurs derrière une séance vide.
-- Fichiers fictifs exclusivement dans les tests, jamais de sauvegarde personnelle dans Git.
+- `Main.kt` contient la fenêtre Compose, le sélecteur de fichiers du JDK et la navigation dans la sauvegarde. La lecture et les calculs s’effectuent hors du fil d’affichage.
+- `ArchiveReader.kt` limite la lecture à 16 Mio, ouvre les fichiers ordinaires en lecture seule et appelle `ArchiveDocumentDecoder`. Celui-ci sélectionne le codec strict publié et vérifie tout le graphe avant de le présenter. Un fichier vide ou invalide produit un diagnostic avec le code et le chemin du codec. Un document valide sans séance produit une liste vide.
+- `SessionAnalysis.kt` prépare la présentation à partir des agrégats métier immuables. Il conserve les objets d’origine, y compris les profils complets, les dates civiles, les décisions et les traces. Les codes et chemins techniques restent disponibles dans les diagnostics.
+- La sélection et l’archive sont conservées en mémoire. L’application n’a besoin ni de base de données ni de réseau pour consulter une sauvegarde. Le sélecteur ouvre un fichier à la demande de l’utilisateur.
 
-## Couches candidates
+## Cœur partagé et reproductibilité
 
-1. `desktop-ui` : Compose Multiplatform Desktop, navigation, vues, choix des fichiers.
-2. `desktop-app` : cas d'utilisation lecture/analyse et adaptateurs à l'environnement.
-3. `desktop-core` : valeurs de présentation et statistiques spécifiques sans recalcul parallèle des règles de score.
-4. `lmarchery-domain` : dépendances **versionnées** vers les modules Kotlin/JVM du dépôt Android, notamment `core:model`, `core:scoring` et `core:export` ; évaluer publication Maven locale/reproductible ou composite build contrôlé en dev.
-5. Plus tard `desktop-sync` et `desktop-photo` restent optionnels, indépendants de la consultation hors ligne.
+D1 part de la tête `a3d71d58c1ed83f3136f6cfadb8cd9230727ea86` de la [PR Desktop #1](https://github.com/LounaMaili/LMarchery-Desktop/pull/1). Le sous-module `shared/lmarchery` et `gradle/lmarchery-core.ref` fixent le cœur à
+[`26e8f42d83ea5abe4476973f5613e8d7e401f191`](https://github.com/LounaMaili/LMarchery/commit/26e8f42d83ea5abe4476973f5613e8d7e401f191).
+Gradle vérifie le commit et l’état des trois modules. Le build inclut leurs scripts et sources d’origine en JVM, écrit ses produits sous `build/shared` et inscrit le SHA dans la version des JAR. Le projet Desktop utilise ses propres paramètres Gradle. Les projets Android, Room, les manifests et le SDK restent hors du build. Une mise à niveau se fait en changeant ensemble la référence de sous-module et le fichier de contrôle, puis en relançant les tests croisés. Une publication Maven versionnée pourra remplacer la compilation locale si le cœur devient un artefact distribué.
 
-La compatibilité d'outillage Gradle/Kotlin/Compose et les licences des dépendances doivent être établies par un premier build réel avant de figer les versions. Éviter une copie permanente du code métier et un lien Git flottant à `main`.
+Le build D1 utilise le JDK Temurin 21, [Gradle 8.10.2](https://docs.gradle.org/8.10.2/userguide/compatibility.html), [Kotlin 2.0.21](https://github.com/JetBrains/kotlin/releases/tag/v2.0.21), [Compose Multiplatform 1.7.3](https://github.com/JetBrains/compose-multiplatform/releases/tag/v1.7.3), coroutines Swing 1.9.0 et Gson 2.13.2 hérité de l’export. Le wrapper garde le checksum de distribution. Compose utilise le paquet natif de l’hôte. Les formats RPM/DEB et MSI relèvent de la distribution sur leurs systèmes respectifs.
 
-## Contrat d'import
+Les composants Kotlin, Compose, Gradle et Gson publient des termes Apache 2.0, avec des notices séparées pour les éléments réemployés. Skiko publie ses termes et sa pile native inclut Skia avec ses propres notices. Aucun fichier de licence n’est présent dans l’arbre LMarchery épinglé. Le réemploi local suit l’autorisation de ce lot. Avant toute distribution, préciser les droits sur le cœur LMarchery et inventorier les notices du JDK et des dépendances du paquet, y compris natives. [Kotlin](https://github.com/JetBrains/kotlin/blob/v2.0.21/license/LICENSE.txt) · [Compose](https://github.com/JetBrains/compose-multiplatform) · [Skiko](https://github.com/JetBrains/skiko/blob/master/LICENSE) · [Gson](https://github.com/google/gson/blob/gson-parent-2.13.2/LICENSE)
 
-Utiliser le décodeur strict `ArchiveJsonCodec.decodeVersioned` pour la V1/V2. Les références de matériel manquantes sont opaques et acceptables. Le scoring et la représentation d'un impact doivent venir des modules partagés, jamais d'un nouveau moteur. Les versions futures de séance à profils variables demanderont une nouvelle version du contrat : ne pas déduire une distance/face par volée dans V1 ou V2.
+## Compatibilité des archives
 
-Le premier import reste en mémoire après validation et n'écrit pas de base. Un stockage local ultérieur devra éviter les réimports destructifs, avec une politique claire de provenance, conflits et migrations.
+| Format | Lecteur JVM appelé | Contenu préservé | Limite de la version |
+|---|---|---|---|
+| V1 | `ArchiveJsonCodec.decodeVersioned` | Séances homogènes, profils exacts, jugements, traces et références éventuelles | Catalogue absent. La configuration est celle de la séance. |
+| V2 | `ArchiveJsonCodec.decodeVersioned` | V1 et catalogue arcs/flèches, y compris vide | Une référence sans fiche reste opaque. Séances homogènes. |
+| V3 | `ArchiveV3JsonCodec` | Catalogue, profils complets et éditions, séances historiques ou configurables, réglages effectifs et origine de chaque volée | Le format précède les preuves d’annulation. |
+| V4 | `ArchiveV4JsonCodec` | V3 et preuves d’annulation, avec conservation des impacts, décisions et traces d’origine | Les impacts annulés restent consultables et sont exclus des statistiques actives. |
+
+Les versions inconnues, les documents malformés et les graphes contradictoires sont refusés. Les archives ne contiennent pas de photos. D1 affiche les références de matériel d’une séance et leur nom si la fiche existe. Les fiches complètes et les profils non référencés restent dans le graphe consulté. Leur écran d’inventaire est prévu après D1.
+
+## Statistiques et suites
+
+D1 présente score, volées et flèches actives par statut, moyennes par flèche et volée validées, compteurs 10, 9, X, M et flèches au maximum du profil. Les calculateurs historiques fournissent les indicateurs validés des V1/V2 lorsque leur total tient dans un Int. Les profils personnalisés aux scores plus élevés utilisent les totaux Long vérifiés du moteur contextualisé. Pour leurs maxima enregistrés et leurs volées provisoires, le moteur contextualisé reçoit la configuration homogène déclarée par la séance. Cette affectation sert au calcul, sans fabriquer de capture ni d’origine. V3/V4 utilisent `summarizeConfiguredSession` et les configurations effectivement enregistrées. Les sommes utilisent les décisions finales. X reste un indicateur.
+
+- En FIXED, la capacité correspond au nombre déclaré de places multiplié par le maximum du profil pour chaque volée enregistrée de la portée.
+- En FREE, la capacité correspond au maximum des flèches actives présentes dans la portée. Pour FIXED, ce maximum est affiché séparément.
+- Le pourcentage correspond aux flèches actives des volées validées. Le nombre de volées prévues est un attribut affiché, distinct de ce dénominateur.
+- Une séance hétérogène sépare ses configurations exactes. Les sommes globales sont descriptives. Les maximums et pourcentages sont contextualisés par groupe.
+- Les graphes chronologiques et les groupements pourront réutiliser les `SessionSource`, `EndReading` et le graphe accepté. Les comparaisons devront d’abord préciser les conditions de compatibilité et la portée des dénominateurs.
 
 ## Photos et données associées
 
@@ -46,6 +60,6 @@ Architecture candidate : **desktop hôte local de session**, Android client opt-
 
 ## Critères de validation initiaux
 
-Linux Fedora KDE + Windows, démarrage hors ligne, import V1 puis V2 sur fixtures synthétiques, rendu d'un profil classique/poulies, mêmes scores/décisions que le cœur, rejet des archives incompatibles, aucun fichier utilisateur réécrit. Tests de performance de l'import/rendu à ajouter avec volumes représentatifs. CI propre au dépôt à mettre en place lors de l'ajout du build.
+Fedora KDE, lancement de l’application, import V1 à V4 sur fixtures synthétiques, vérification des mêmes scores et décisions que le cœur, refus des archives incompatibles et conservation du fichier original. Windows, mesure sur des volumes représentatifs et CI propre au dépôt restent à qualifier.
 
 Voir [roadmap.md](roadmap.md).

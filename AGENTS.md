@@ -4,7 +4,7 @@
 - Lire `docs/architecture.md` et `docs/roadmap.md` avant une PR.
 - Priorité : **local-first, offline, aucune dépendance réseau pour ouvrir et analyser un fichier**.
 - Ne pas coder un second moteur de score ; consommer un artefact versionné des modules `core:model`, `core:scoring` et `core:export` issus de LMarchery, en fixant les versions/hashes et avec vérification croisée.
-- Respecter les versions d'archives JSON V1/V2 et leur décodeur strict. Refuser versions inconnues et documents corrompus ; ne pas interpréter les champs absents comme des valeurs inventées.
+- Respecter les versions d'archives JSON V1 à V4 et leurs décodeurs stricts. Refuser versions inconnues et documents corrompus ; ne pas interpréter les champs absents comme des valeurs inventées.
 - Ne jamais modifier l'archive utilisateur durant la lecture ; ne pas publier de séances, photos, données personnelles ou secrets.
 - Les données de test versionnées sont entièrement synthétiques.
 - Propositions de score issues de photos/IA ≠ décisions finales : correction et acceptation humaines nécessaires.
