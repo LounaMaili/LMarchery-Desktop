@@ -1,0 +1,123 @@
+package com.lmarchery.desktop
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.Density
+import com.lmarchery.core.model.target.TargetZone
+import com.lmarchery.core.scoring.fixtures.ClassicTargetFixtures
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
+import java.io.ByteArrayInputStream
+import java.nio.file.Files
+import java.nio.file.Path
+import javax.imageio.ImageIO
+import kotlin.test.*
+
+@OptIn(ExperimentalComposeUiApi::class)
+class VisualRenderingTest {
+    @Test fun `headless target renders archived ring colors and exact circular dimensions`(): Unit = runBlocking {
+        val target = ClassicTargetFixtures.classic40
+        val scene = ImageComposeScene(400, 300, Density(1f), coroutineContext = coroutineContext) {
+            DesktopTheme { TargetPlot(target, emptyList(), emptySet(), null, false, 1.2f, Modifier.fillMaxSize()) }
+        }
+        try {
+            val image = render(scene, "target-rings")
+            val centerColor = target.zones.minBy { it.outerRadiusNormalized }.colorHex!!.removePrefix("#").toLong(16).toInt() or (0xff shl 24)
+            assertEquals(centerColor, image.getRGB(200, 150))
+            // Radius = 125 px, outer white zone at 0.95 radius, matching x/y scales.
+            assertEquals(image.getRGB(318, 150), image.getRGB(200, 268))
+            assertNotEquals(image.getRGB(200, 150), image.getRGB(318, 150))
+            assertNotEquals(image.getRGB(318, 150), image.getRGB(335, 150))
+        } finally { scene.close() }
+    }
+
+    @Test fun `headless canvas click selects an impact and emits a readable inspection`(): Unit = runBlocking {
+        val analysis = analyzeSession(SessionSource.Configured(syntheticV4().sessions.first()))
+        val end = analysis.ends.first()
+        var selected: String? = null
+        val scene = ImageComposeScene(400, 400, Density(1f), coroutineContext = coroutineContext) {
+            DesktopTheme {
+                TargetPlot(end.configuration.targetType, end.end.impacts, emptySet(), null, false, 1.2f,
+                    Modifier.fillMaxSize()) { selected = it }
+            }
+        }
+        try {
+            render(scene, "target-impacts")
+            scene.sendPointerEvent(PointerEventType.Press, Offset(200f, 200f))
+            scene.sendPointerEvent(PointerEventType.Release, Offset(200f, 200f))
+            frame(scene).close()
+            assertEquals(end.end.impacts.first().uuid, selected)
+        } finally { scene.close() }
+        val inspection = ImageComposeScene(900, 1150, Density(1f), coroutineContext = coroutineContext) {
+            DesktopTheme { Column { EndInspection(end) } }
+        }
+        try {
+            render(inspection, "inspection")
+            tap(inspection, 494f, 338f)
+            render(inspection, "inspection-correction")
+        } finally { inspection.close() }
+        val narrow = ImageComposeScene(450, 1200, Density(1f), coroutineContext = coroutineContext) {
+            DesktopTheme { Column { EndInspection(analysis.ends[1]) } }
+        }
+        try {
+            render(narrow, "inspection-narrow")
+            tap(narrow, 225f, 386f)
+            render(narrow, "inspection-narrow-cancelled")
+        } finally { narrow.close() }
+        var selectedEnd: String? = null
+        val progress = ImageComposeScene(900, 650, Density(1f), coroutineContext = coroutineContext) {
+            DesktopTheme { ProgressPanel(analysis) { selectedEnd = it } }
+        }
+        try {
+            render(progress, "progression")
+            tap(progress, 60f, 250f)
+            assertEquals(analysis.ends.first().end.uuid, selectedEnd)
+            tap(progress, 220f, 65f)
+            render(progress, "progression-provisoire")
+            tap(progress, 60f, 250f)
+            assertEquals(analysis.ends[1].end.uuid, selectedEnd)
+        } finally { progress.close() }
+    }
+
+    @Test fun `custom profile renders its own radii and colors without a classic target template`(): Unit = runBlocking {
+        val custom = ClassicTargetFixtures.classic40.copy(isBuiltIn = false, maxScore = 42, minScore = 3,
+            xRingEnabled = false, innerTenRadiusNormalized = 0f,
+            zones = listOf(TargetZone(42, 0f, .6f, "custom", "#00FF00"), TargetZone(3, .6f, 1f, "custom", "#0022FF")))
+        val scene = ImageComposeScene(240, 240, Density(1f), coroutineContext = coroutineContext) {
+            DesktopTheme { TargetPlot(custom, emptyList(), emptySet(), null, false, 1.2f, Modifier.fillMaxSize()) }
+        }
+        try {
+            val image = render(scene, "target-custom")
+            assertEquals(0xff00ff00.toInt(), image.getRGB(170, 120))
+            assertEquals(0xff0022ff.toInt(), image.getRGB(200, 120))
+        } finally { scene.close() }
+    }
+
+    private var frameNanos = 0L
+
+    private fun frame(scene: ImageComposeScene): org.jetbrains.skia.Image {
+        frameNanos += 200_000_000L
+        return scene.render(frameNanos)
+    }
+
+    private suspend fun tap(scene: ImageComposeScene, x: Float, y: Float) {
+        scene.sendPointerEvent(PointerEventType.Press, Offset(x, y))
+        scene.sendPointerEvent(PointerEventType.Release, Offset(x, y))
+        yield()
+        frame(scene).close()
+        yield()
+    }
+
+    private fun render(scene: ImageComposeScene, name: String): java.awt.image.BufferedImage {
+        frame(scene).close()
+        val bytes = frame(scene).use { image -> image.encodeToData()!!.use { it.bytes } }
+        val path = Path.of("build/reports/visual/$name.png")
+        Files.createDirectories(path.parent)
+        Files.write(path, bytes)
+        return checkNotNull(ImageIO.read(ByteArrayInputStream(bytes)))
+    }
+}

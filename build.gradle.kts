@@ -6,7 +6,7 @@ plugins {
     id("org.jetbrains.compose") version "1.7.3"
 }
 
-version = "0.1.0"
+version = "0.2.0"
 kotlin.jvmToolchain(21)
 
 val coreRevision = file("gradle/lmarchery-core.ref").readText().trim()
@@ -84,4 +84,10 @@ tasks.register("resolveDesktopDependencies") {
             project.configurations.filter { it.isCanBeResolved }.forEach { it.resolve() }
         }
     }
+}
+
+// Offscreen Compose tests isolate their native extraction and require no desktop session.
+tasks.test {
+    systemProperty("java.awt.headless", "true")
+    systemProperty("skiko.data.path", layout.buildDirectory.dir("test-skiko").get().asFile.absolutePath)
 }

@@ -54,13 +54,19 @@ fun main(args: Array<String>) = application {
         state = rememberWindowState(width = 1180.dp, height = 800.dp),
     ) {
         SideEffect { window.minimumSize = Dimension(810, 520) }
-        MaterialTheme(colorScheme = lightColorScheme(
-            primary = teal, onPrimary = Color.White, surface = paper, onSurface = ink,
-            background = paper, onBackground = ink, outlineVariant = line,
-        )) {
+        DesktopTheme {
             DesktopReader(window, args.firstOrNull())
         }
     }
+}
+
+@Composable
+internal fun DesktopTheme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = lightColorScheme(
+        primary = teal, onPrimary = Color.White, secondary = teal,
+        secondaryContainer = validBackground, onSecondaryContainer = ink, surface = paper, onSurface = ink,
+        background = paper, onBackground = ink, outlineVariant = line,
+    ), content = content)
 }
 
 @Composable
@@ -195,6 +201,16 @@ private fun SessionScreen(source: SessionSource, catalog: EquipmentCatalog?) {
     val issue = result?.exceptionOrNull()
     var expandedEnd by remember { mutableStateOf<String?>(null) }
     val list = rememberLazyListState()
+    var requestedEnd by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(requestedEnd, analysis) {
+        val id = requestedEnd ?: return@LaunchedEffect
+        val current = analysis ?: return@LaunchedEffect
+        // Header, configuration, summary, progression, optional group heading/cards, end heading.
+        val firstEndIndex = 5 + if (current.heterogeneous) 1 + current.summary.groups.size else 0
+        val index = current.ends.indexOfFirst { it.end.uuid == id }
+        if (index >= 0) list.animateScrollToItem(firstEndIndex + index)
+        requestedEnd = null
+    }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = list, modifier = Modifier.fillMaxSize(),
@@ -216,6 +232,12 @@ private fun SessionScreen(source: SessionSource, catalog: EquipmentCatalog?) {
                         )
                     }
                     item { Summary(analysis) }
+                    item {
+                        ProgressPanel(analysis) { id ->
+                            expandedEnd = id
+                            requestedEnd = id
+                        }
+                    }
                     if (analysis.heterogeneous) {
                         item { Text("Résultats par configuration exacte", style = MaterialTheme.typography.titleMedium) }
                         items(analysis.summary.groups) { group ->
@@ -243,10 +265,7 @@ private fun SessionScreen(source: SessionSource, catalog: EquipmentCatalog?) {
                         }
                         if (expandedEnd == end.end.uuid) {
                             item(key = "details/" + end.end.uuid) { EndDetails(end) }
-                            val cancelled = end.end.cancellations.associateBy { it.impactUuid }
-                            items(end.end.impacts, key = { "impact/" + it.uuid }) { impact ->
-                                ImpactRow(impact, cancelled[impact.uuid])
-                            }
+                            item(key = "inspection/" + end.end.uuid) { EndInspection(end) }
                         }
                     }
                 }
@@ -382,7 +401,7 @@ private fun EndDetails(row: EndReading) {
 }
 
 @Composable
-private fun ImpactRow(impact: ArrowImpact, cancellation: ImpactCancellation?) {
+internal fun ImpactRow(impact: ArrowImpact, cancellation: ImpactCancellation?) {
     val provenance = impact.finalScoreDecision.provenance
     val score = when {
         impact.isX -> "X (" + impact.scoreFinal + ")"
@@ -400,10 +419,25 @@ private fun ImpactRow(impact: ArrowImpact, cancellation: ImpactCancellation?) {
             }, style = MaterialTheme.typography.bodySmall, color = quiet)
         provenance.reason?.let { Text(it) }
         provenance.decidedAt?.let { Text(it.toString(), style = MaterialTheme.typography.bodySmall) }
+        Text("Position enregistrée · x = ${impact.point.x} · y = ${impact.point.y}", style = MaterialTheme.typography.bodySmall)
         impact.note?.let { Text(it) }
         if (impact.repositions.isNotEmpty()) {
-            Text("Repositionnements conservés · " + impact.repositions.size, style = MaterialTheme.typography.bodySmall)
+            Text("Repositionnements conservés · " + impact.repositions.size, style = MaterialTheme.typography.titleSmall)
+            impact.repositions.forEachIndexed { index, change ->
+                HorizontalDivider()
+                Text("${index + 1} · ${change.changedAt}", style = MaterialTheme.typography.bodySmall)
+                Text("(${change.previousPoint.x}, ${change.previousPoint.y}) → (${change.newPoint.x}, ${change.newPoint.y})")
+                val before = change.previousDecision
+                Text("Avant déplacement · ${before.provenance.kind.label()} · calculé ${before.scoreCalculated} · final ${before.scoreFinal}" +
+                    (if (before.isX) " · X" else if (before.isMiss) " · M" else ""), style = MaterialTheme.typography.bodySmall)
+                if (change.invalidatedManualDecision != null) Text("Décision manuelle invalidée par ce déplacement.")
+                before.provenance.reason?.let { Text("Décision précédente · $it") }
+                before.provenance.decidedAt?.let { Text("Décidée le $it", style = MaterialTheme.typography.bodySmall) }
+                change.reason?.let { Text("Motif du déplacement · $it") }
+            }
         }
+        Text("Historique disponible : décision actuelle et décisions conservées lors des repositionnements.",
+            style = MaterialTheme.typography.bodySmall, color = quiet)
         if (cancellation != null) {
             Text("Saisie par erreur · " + cancellation.cancelledAt, style = MaterialTheme.typography.bodySmall)
             cancellation.comment?.let { Text(it) }
@@ -412,13 +446,13 @@ private fun ImpactRow(impact: ArrowImpact, cancellation: ImpactCancellation?) {
 }
 
 @Composable
-private fun Panel(content: @Composable ColumnScope.() -> Unit) {
+internal fun Panel(content: @Composable ColumnScope.() -> Unit) {
     Surface(Modifier.fillMaxWidth(), color = Color.White, shape = RoundedCornerShape(10.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
     }
 }
 
-private fun EndConfiguration.shortLabel(): String =
+internal fun EndConfiguration.shortLabel(): String =
     targetType.name + " · " + distanceM + " m · " + countLabel() + " · " +
         (if (isIndoor) "Salle" else "Extérieur") + " · " +
         when (scoringMode) {
@@ -430,7 +464,7 @@ private fun EndConfiguration.shortLabel(): String =
 private fun EndConfiguration.countLabel(): String =
     if (arrowCountMode == ArrowCountMode.FREE) "Libre" else arrowCountPerEnd.toString() + " flèche(s)"
 
-private fun EndConfiguration.editionLabel(): String =
+internal fun EndConfiguration.editionLabel(): String =
     "Profil " + targetType.uuid + " · édition " + (regulatoryEdition ?: "non déclarée")
 
 private fun SessionDateTime.label(): String = localDateTime.format(civilFormatter) + " · " + zoneId.id + " (" + offset + ")"
@@ -452,3 +486,9 @@ private fun ScoringTotals.describe(): String = score.toString() + " pts · " + e
     " volée(s) · " + impactCount + " flèche(s)"
 private fun Double?.formatted(): String = this?.let { String.format(french, "%.2f", it) } ?: "—"
 private fun Double?.formattedPercent(): String = this?.let { String.format(french, "%.1f %%", it) } ?: "—"
+
+private fun ScoreDecisionKind.label(): String = when (this) {
+    ScoreDecisionKind.GEOMETRY -> "Géométrie"
+    ScoreDecisionKind.BOUNDARY_JUDGMENT -> "Jugement de cordon"
+    ScoreDecisionKind.EXCEPTIONAL_CORRECTION -> "Correction exceptionnelle"
+}

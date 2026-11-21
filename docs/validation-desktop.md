@@ -9,7 +9,7 @@ Utiliser un JDK 21 **complet**. Exemple Linux, depuis un checkout Desktop propre
 ```sh
 export JAVA_HOME=/chemin/vers/jdk-21
 export GRADLE_USER_HOME=/tmp/lmarchery-desktop-gradle
-git submodule update --init
+git -c core.autocrlf=false -c core.eol=lf submodule update --init
 ./gradlew --no-daemon --dependency-verification=strict test createDistributable
 ```
 
@@ -23,7 +23,9 @@ ou l'installation MSI : ces essais restent manuels.
 Le dépôt Desktop est privé. Le sous-module LMarchery est public à la date de cette
 consolidation ; son URL HTTPS est lisible anonymement, sans clé SSH ni PAT.
 `GITHUB_TOKEN` sert au checkout Desktop, avec `contents: read` et sans persistance.
-Aucun secret supplémentaire n'est requis. Si le cœur devient privé, son accès CI
+Le checkout force LF pour les fixtures JSON du cœur, même sur Windows : elles
+sont des contrats octet par octet. Le pipeline conserve ces tests sans les adapter
+aux fins de ligne de la machine. Aucun secret supplémentaire n'est requis. Si le cœur devient privé, son accès CI
 devra être explicitement provisionné ; ne pas incorporer de jeton dans une URL.
 Le build ne dépend d'aucun dépôt Maven privé. La lecture d'archives fonctionne
 hors ligne ; le premier téléchargement des dépendances nécessite le réseau.
@@ -73,3 +75,23 @@ Recette graphique : générer `./gradlew writeDemoArchive`, ouvrir la sauvegarde
 synthétique, parcourir V1 à V4, vérifier erreurs et fermeture/réouverture. Les droits
 de redistribution du cœur sans licence et les notices du paquet restent à
 clarifier avant une distribution publique (voir [architecture](architecture.md)).
+
+## Recette du premier lot D2
+
+`./gradlew test` exécute aussi les tests de projection, sélection, histogramme et
+rendu Compose hors écran. Les natives de test sont extraites sous `build/test-skiko`
+et les images synthétiques sont générées sous `build/reports/visual` (non versionnées).
+
+Sur la sauvegarde de démonstration :
+
+1. Vérifier la progression par configuration ; la volée vide a « — », pas 0 %.
+2. Ouvrir la première volée et sélectionner la flèche #2 : position `(0.25, 0)`,
+   trace depuis `(0.4, 0)`, score calculé 8 et décision finale 9.
+3. Dans la seconde volée, afficher puis masquer la flèche annulée ; son score 10
+   reste exclu du score actif 9 et sa preuve reste consultable.
+4. Sélectionner les impacts superposés par clics successifs ou dans la liste.
+5. Vérifier la lisibilité au minimum de fenêtre, le défilement horizontal des
+   flèches/volées, le clavier et les profils personnalisés sans couleurs connues.
+
+Les tests hors écran vérifient la projection/rendu et le clic. Les essais manuels
+du paquet Windows, du sélecteur et de l'accessibilité système restent distincts.
