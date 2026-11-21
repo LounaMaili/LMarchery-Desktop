@@ -10,6 +10,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -102,6 +104,7 @@ internal fun HeatmapPlot(
 ) {
     var cellIndex by remember(field.spatial) { mutableStateOf<HeatmapCellIndex?>(null) }
     val grid = field.grid
+    val focusRequester = remember { FocusRequester() }
     val paletteState = rememberUpdatedState(palette)
     val selected = cellIndex.takeIf { mode.showCells }
     val focusAndSelection = if (mode.showCells) Modifier
@@ -119,12 +122,14 @@ internal fun HeatmapPlot(
                 (current.row + dy).coerceIn(0, grid.rows - 1))
             true
         }
+        .focusRequester(focusRequester)
         .focusable()
         .pointerInput(field.spatial, extent) {
             detectTapGestures { at ->
                 if (size.width > 0 && size.height > 0) {
                     val viewport = TargetViewport(size.width.toFloat(), size.height.toFloat(), extent)
                     cellIndex = cellAt(viewport.heatmapBounds(), grid, at)
+                    if (cellIndex != null) focusRequester.requestFocus()
                 }
             }
         } else Modifier

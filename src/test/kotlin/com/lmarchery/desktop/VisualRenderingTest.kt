@@ -6,7 +6,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.luminance
@@ -230,6 +234,7 @@ class VisualRenderingTest {
         } finally { scene.close() }
     }
 
+    @OptIn(InternalComposeUiApi::class)
     @Test fun `heatmap renders shared cells and recorded positions with separate modes`(@TempDir temporary: Path): Unit = runBlocking {
         val bytes = ArchiveV4JsonCodec().encode(recipeArchive())
         val archive = assertIs<OpenArchiveResult.Opened>(
@@ -271,6 +276,11 @@ class VisualRenderingTest {
             palette = HeatmapPalette.VIOLET
             val violet = render(scene, "heatmap-palette-violette")
             assertEquals(0xff36134b.toInt(), violet.getRGB(220, 220))
+            tap(scene, 220f, 220f)
+            val selected = render(scene, "heatmap-cellule-selectionnee")
+            assertTrue(scene.sendKeyEvent(KeyEvent(Key.DirectionRight, KeyEventType.KeyDown)))
+            val next = render(scene, "heatmap-cellule-suivante")
+            assertNotEquals(selected.getRGB(200, 220), next.getRGB(200, 220))
             for (choice in HeatmapPalette.entries) {
                 assertTrue(choice.stops.zipWithNext().all { (lighter, darker) -> lighter.luminance() > darker.luminance() })
             }
