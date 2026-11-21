@@ -14,7 +14,7 @@
 
 ## Publication GitHub par défaut
 
-Codex Desktop réalise les développements, les tests et les publications. ChatGPT Web examine le code, les PR, les ADR et les résultats CI directement depuis GitHub. Publier régulièrement les incréments exploitables pour permettre cette revue au fil du travail.
+Codex Desktop effectue les modifications locales, les tests, les commits et la publication. ChatGPT Web examine les branches, le code, les PR, les ADR et les résultats CI directement depuis GitHub. Publier régulièrement les incréments exploitables pour permettre cette revue au fil du travail.
 
 1. Travailler sur une branche dédiée ou dans un worktree isolé. Préserver les branches parentes et les autres worktrees. Vérifier l’état du worktree et préserver toute modification locale existante.
 2. Exécuter les tests et contrôles adaptés au changement et relever leurs résultats avant de publier.
@@ -22,7 +22,7 @@ Codex Desktop réalise les développements, les tests et les publications. ChatG
 4. Créer un commit et le pousser sur GitHub dès qu’un incrément cohérent, exploitable et suffisamment validé localement est prêt, même si le jalon D2 ou un autre chantier plus large reste en cours. Cette règle couvre aussi la documentation, les ADR, les tests et les changements d’architecture. Procéder sans demande supplémentaire de publication, sauf consigne contraire applicable au lot.
 5. Mettre à jour la PR en brouillon du développement si elle existe déjà. Sinon, ouvrir une PR en brouillon vers la branche de base appropriée. Vérifier la cible et le diff de la PR.
 6. Décrire la portée validée et signaler clairement tout lot incomplet dans la PR. Indiquer ce qui fonctionne, les limites, les fonctionnalités inachevées et les vérifications manquantes. Ne jamais présenter un lot incomplet comme validé dans son ensemble.
-7. Après publication, consulter les contrôles de la CI GitHub pour le SHA publié. Fournir systématiquement le lien de la PR, la branche publiée, le SHA exact, les validations locales exécutées et le résultat CI réellement observé. Distinguer les tests unitaires, les builds, les tests graphiques automatisés et les recettes interactives, en précisant les plateformes Linux ou Windows effectivement utilisées. Signaler les contrôles non exécutés ou encore en cours. N’annoncer un succès CI qu’après un run GitHub réussi sur le SHA concerné.
+7. Après publication, consulter les contrôles de la CI GitHub pour le SHA publié. Fournir systématiquement le lien de la PR, la branche publiée, le SHA exact, les validations locales exécutées et le résultat CI réellement observé. Distinguer les tests JVM, les builds, les rendus automatisés, les recettes graphiques interactives et les essais sur matériel physique, en précisant les plateformes Linux ou Windows effectivement utilisées. Signaler les contrôles non exécutés ou encore en cours. N’annoncer un succès CI qu’après un run GitHub réussi sur le SHA concerné.
 
 Une fusion ou un push forcé exige une instruction explicite. Ne jamais activer l’auto-merge ni modifier les protections des branches dans le cadre de cette publication. Toute intervention dans le dépôt Android exige une instruction explicite et distincte et s’effectue dans son propre dépôt.
 
