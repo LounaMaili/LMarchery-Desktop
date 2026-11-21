@@ -199,3 +199,24 @@ avant et après la consultation.
    de la volée #1 depuis sa séance d’origine. Vérifier le retour à la paire.
    Répéter dans une archive puis entre A et B, où les UUID de la volée #1 sont
    identiques et les valeurs diffèrent.
+
+## Recette D2e
+
+Générer les deux archives synthétiques de D2c et relever leurs empreintes.
+
+1. Dans l’explorateur, sélectionner uniquement la première volée de la séance
+   mixte dans A et la séance entière de comparaison classique. Analyser
+   les volées validées de configuration classique à 18 m. Les cartes doivent
+   suivre la date de séance puis l’index de volée.
+2. Sélectionner le diamètre et ouvrir la première carte. Sans les M, vérifier
+   5 cm pour deux impacts dans le groupement, et 19 sur 30 points pour trois
+   flèches actives. La volée à un impact garde « — » pour le diamètre.
+3. Ouvrir la volée d’origine puis revenir à l’explorateur. Le dernier résultat
+   et la mesure affichée restent accessibles.
+4. Ouvrir l’archive B et sélectionner les volées #1 de la séance mixte A et
+   de la séance au même UUID B. Vérifier le recoupement divergent, les deux
+   provenances et l’effectif de chaque archive. Filtrer sur le 27 octobre 2026
+   pour retenir uniquement la séance B de ce jour.
+5. Contrôler les empreintes des deux fichiers après la recette. Les tests JVM
+   vérifient également les quatre versions, les recoupements identiques et les
+   cas où les formats laissent l’identité indéterminée.

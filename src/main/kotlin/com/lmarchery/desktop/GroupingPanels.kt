@@ -29,7 +29,7 @@ internal data class GroupingDisplay(
     val unit: GroupingUnit = GroupingUnit.NORMALIZED,
 )
 
-private enum class GroupingMeasure(
+internal enum class GroupingMeasure(
     val label: String,
     val read: (GroupingMeasurements) -> Double?,
     val signed: Boolean = false,
@@ -172,9 +172,7 @@ private fun measureMaximum(first: EndGroupingSeries, second: EndGroupingSeries?,
     val maximum by key(first, second, measure) {
         produceState<Double?>(null) {
             value = withContext(Dispatchers.Default) {
-                (first.ends.asSequence() + second?.ends.orEmpty().asSequence())
-                    .mapNotNull { measure.read(it.normalized)?.let(::abs) }
-                    .maxOrNull() ?: 0.0
+                groupingMaximum(first.ends.asSequence() + second?.ends.orEmpty().asSequence(), measure)
             }
         }
     }
@@ -182,7 +180,7 @@ private fun measureMaximum(first: EndGroupingSeries, second: EndGroupingSeries?,
 }
 
 @Composable
-private fun GroupingValue(
+internal fun GroupingValue(
     title: String,
     end: EndGrouping?,
     unit: GroupingUnit,
@@ -226,7 +224,7 @@ private fun MeasureBar(fraction: Float, signed: Boolean) {
 }
 
 @Composable
-private fun <T> GroupingChoice(
+internal fun <T> GroupingChoice(
     label: String,
     choices: List<T>,
     selected: T,
@@ -251,14 +249,14 @@ private fun <T> GroupingChoice(
 }
 
 @Composable
-private fun UnitNote(unit: GroupingUnit) {
+internal fun UnitNote(unit: GroupingUnit) {
     Text(if (unit == GroupingUnit.NORMALIZED) "r = rayon du blason · — = mesure indisponible"
         else "Distances sur le blason nominal · — = mesure indisponible", style = MaterialTheme.typography.bodySmall)
 }
 
 private fun EndGrouping.counts() = "$impactCount impact(s) · M inclus $includedMissCount · M exclus $excludedMissCount"
 
-private val GroupingUnit.label: String get() = when (this) {
+internal val GroupingUnit.label: String get() = when (this) {
     GroupingUnit.NORMALIZED -> "Normalisées (r)"
     GroupingUnit.CENTIMETERS -> "Centimètres (cm)"
     GroupingUnit.MILLIMETERS -> "Millimètres (mm)"
@@ -279,3 +277,6 @@ internal fun Double?.groupingNumber(): String = when {
     abs(this) < 0.001 || abs(this) >= 1_000_000 -> String.format(Locale.FRANCE, "%.3e", this)
     else -> String.format(Locale.FRANCE, "%.3f", this).trimEnd('0').trimEnd(',')
 }
+
+internal fun groupingMaximum(ends: Sequence<EndGrouping>, measure: GroupingMeasure): Double =
+    ends.mapNotNull { measure.read(it.normalized)?.let(::abs) }.maxOrNull() ?: 0.0

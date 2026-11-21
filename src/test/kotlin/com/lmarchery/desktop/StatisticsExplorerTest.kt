@@ -14,6 +14,7 @@ import com.lmarchery.core.scoring.grouping.calculateEndGrouping
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
+import java.security.MessageDigest
 import java.time.LocalDate
 import kotlin.test.*
 
@@ -111,6 +112,8 @@ class StatisticsExplorerTest {
         val bytes = listOf(golden("v1-rich-golden.json"), v2, ArchiveV3JsonCodec().encode(v3),
             codec.encode(convertArchiveV3ToV4(v3)))
         val archives = bytes.mapIndexed { index, data -> open("v${index + 1}.json", data) }
+        fun sha256(path: Path) = MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(path))
+        val before = archives.map { sha256(it.path) }
         for ((a, b) in archives.zipWithNext()) {
             val catalog = ExplorerCatalog(a, b)
             val query = ExplorerQuery(ExplorerFilters(), catalog.sessions.associateWith { ExplorerEndSelection.WholeSession }, INCLUDE_MISSES)
@@ -122,6 +125,35 @@ class StatisticsExplorerTest {
             } })
         }
         archives.zip(bytes).forEach { (file, expected) -> assertContentEquals(expected, Files.readAllBytes(file.path)) }
+        archives.zip(before).forEach { (file, expected) -> assertContentEquals(expected, sha256(file.path)) }
+    }
+
+    @Test fun `common recorded impacts with a different end UUID are reported as unresolved overlap`() {
+        val data = recipeArchive()
+        val bytes = codec.encode(data)
+        val first = data.sessions.first()
+        val firstEnd = first.ends.first().uuid
+        val moved = bytes.decodeToString().replace(firstEnd, "f0000000-0000-4000-8000-000000000000").encodeToByteArray()
+        val catalog = ExplorerCatalog(open("original.json", bytes), open("other-end.json", moved))
+        val picks = catalog.sessions.filter { it.entry.header.uuid == first.uuid }
+            .associateWith { ExplorerEndSelection.Individual(setOf(it.ends.first().end.uuid)) }
+        val result = exploreStatistics(catalog, ExplorerQuery(ExplorerFilters(), picks, EXCLUDE_MISSES))
+        val overlap = assertNotNull(result.overlap)
+        assertEquals(1, overlap.sharedSessionIds)
+        assertEquals(3, overlap.sharedImpactsOutsideMatchingEnds)
+        assertTrue(overlap.byEnd.isEmpty())
+        assertEquals(2, result.series.single().byArchive.size)
+        val empty = exploreStatistics(catalog, ExplorerQuery(ExplorerFilters(), emptyMap(), INCLUDE_MISSES))
+        assertTrue(empty.series.isEmpty())
+        assertNull(empty.overlap)
+    }
+
+    @Test fun `date controls reject invalid or inverted bounds and keep empty bounds open`() {
+        assertEquals(ExplorerPeriod(), parseExplorerPeriod("", "  ").getOrThrow())
+        assertEquals(ExplorerPeriod(end = LocalDate.of(2026, 10, 27)), parseExplorerPeriod("", "2026-10-27").getOrThrow())
+        assertTrue(parseExplorerPeriod("2026-02-30", "").isFailure)
+        assertTrue(parseExplorerPeriod("2026-10-29", "2026-10-27").isFailure)
+        assertTrue(parseExplorerPeriod("27/10/2026", "").isFailure)
     }
 
     private fun open(name: String, data: ByteArray): OpenedArchive {

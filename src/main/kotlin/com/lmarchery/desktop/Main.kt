@@ -175,6 +175,7 @@ private fun MessagePanel(title: String, detail: String) {
 }
 
 private enum class ComparisonMode { SAME, CROSS }
+private enum class ExplorerLocation { CLOSED, EXPLORER, SOURCE_END }
 
 private class ArchiveTab(val slot: ArchiveSlot, val archive: OpenedArchive) {
     var selected by mutableStateOf(archive.entries.firstOrNull())
@@ -200,6 +201,8 @@ private fun ArchiveScreen(primary: OpenedArchive, secondary: OpenedArchive?) {
     var mode by remember { mutableStateOf<ComparisonMode?>(null) }
     var returnMode by remember { mutableStateOf<ComparisonMode?>(null) }
     var groupingDisplay by remember { mutableStateOf(GroupingDisplay()) }
+    val explorer = remember(primary, secondary) { ExplorerViewState() }
+    var explorerLocation by remember(primary, secondary) { mutableStateOf(ExplorerLocation.CLOSED) }
     val same = tab.pairFromCurrent()
     val cross = a.crossChoice?.let { left -> b?.crossChoice?.let { right -> ArchiveComparison(left, right) } }
     val sameOption = ComparisonMode.SAME.takeIf { same != null }
@@ -220,6 +223,7 @@ private fun ArchiveScreen(primary: OpenedArchive, secondary: OpenedArchive?) {
         }
         mode = option
         returnMode = null
+        explorerLocation = ExplorerLocation.CLOSED
     }
 
     Row(Modifier.fillMaxSize()) {
@@ -233,6 +237,7 @@ private fun ArchiveScreen(primary: OpenedArchive, secondary: OpenedArchive?) {
                                 browsing = option.slot
                                 mode = null
                                 returnMode = null
+                                explorerLocation = ExplorerLocation.CLOSED
                             }, label = { Text(option.slot.label) })
                         }
                     }
@@ -241,7 +246,7 @@ private fun ArchiveScreen(primary: OpenedArchive, secondary: OpenedArchive?) {
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("JSON V${tab.archive.version} · ${tab.archive.entries.size} séance(s) · Lecture seule",
                     style = MaterialTheme.typography.bodySmall, color = quiet)
-                if (available != null || comparison != null) {
+                if (explorerLocation != ExplorerLocation.EXPLORER && (available != null || comparison != null)) {
                     OutlinedButton(onClick = {
                         if (comparison != null) mode = null else available?.let(::enter)
                     }) {
@@ -252,17 +257,30 @@ private fun ArchiveScreen(primary: OpenedArchive, secondary: OpenedArchive?) {
                         })
                     }
                 }
+                OutlinedButton(onClick = {
+                    mode = null
+                    returnMode = null
+                    explorerLocation = if (explorerLocation == ExplorerLocation.EXPLORER) ExplorerLocation.CLOSED
+                        else ExplorerLocation.EXPLORER
+                }) {
+                    Text(when (explorerLocation) {
+                        ExplorerLocation.CLOSED -> "Explorer les statistiques"
+                        ExplorerLocation.EXPLORER -> "Retour aux séances"
+                        ExplorerLocation.SOURCE_END -> "Revenir à l’explorateur"
+                    })
+                }
             }
             HorizontalDivider(color = line)
             key(tab.archive) {
                 LazyColumn(contentPadding = PaddingValues(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     items(tab.archive.entries, key = { it.header.uuid }) { session ->
                         val entry = session.header
-                        val active = comparison == null && tab.selected === session
+                        val active = comparison == null && explorerLocation != ExplorerLocation.EXPLORER && tab.selected === session
                         Surface(
                             onClick = {
                                 mode = null
                                 returnMode = null
+                                explorerLocation = ExplorerLocation.CLOSED
                                 tab.openedEnd = null
                                 tab.selected = session
                             }, color = if (active) validBackground else Color.Transparent,
@@ -282,6 +300,14 @@ private fun ArchiveScreen(primary: OpenedArchive, secondary: OpenedArchive?) {
         VerticalDivider(color = line)
         val selected = tab.selected
         when {
+            explorerLocation == ExplorerLocation.EXPLORER -> ExplorerScreen(primary, secondary, explorer) { row, display ->
+                val origin = if (row.session.slot == ArchiveSlot.A) a else checkNotNull(b)
+                origin.selected = row.session.entry
+                origin.openedEnd = row.end.uuid
+                browsing = origin.slot
+                groupingDisplay = display
+                explorerLocation = ExplorerLocation.SOURCE_END
+            }
             comparison != null -> ComparisonScreen(
                 comparison,
                 groupingDisplay = groupingDisplay,
