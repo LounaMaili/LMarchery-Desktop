@@ -12,6 +12,7 @@ import com.lmarchery.core.scoring.grouping.SpatialDistribution
 import com.lmarchery.core.scoring.grouping.SpatialGrid
 import com.lmarchery.core.scoring.grouping.calculateSelectionGrouping
 import com.lmarchery.core.scoring.grouping.calculateSpatialDistribution
+import com.lmarchery.core.scoring.grouping.calculateTargetZoneDistribution
 import com.lmarchery.core.scoring.mixed.ConfiguredEndScore
 import com.lmarchery.core.scoring.mixed.EndConfigurationBinding
 import com.lmarchery.core.scoring.mixed.EndScoringContext
@@ -98,12 +99,18 @@ internal class ExplorerSeries(
 ) {
     val byArchive = rows.groupBy { it.origin.session.slot }
     val sessionCounts = byArchive.mapValues { (_, rows) -> rows.map { it.origin.session }.distinct().size }
+    val zoneBarMaximum = archives.values.maxOf { archive ->
+        val distribution = archive.zoneDistribution
+        maxOf(distribution.outsideFace.count, distribution.zones.maxOfOrNull { it.frequency.count } ?: 0)
+    }
 }
 
 internal class ExplorerArchiveGeometry(
     private val contexts: List<EndScoringContext>,
     val grouping: SelectionGrouping,
 ) {
+    val zoneDistribution = calculateTargetZoneDistribution(contexts, grouping.missPolicy)
+
     // These are the archived positions for the scatter layer. The grid and classifications come from the core.
     val points: List<NormalizedPoint> = buildList {
         for (context in contexts) {

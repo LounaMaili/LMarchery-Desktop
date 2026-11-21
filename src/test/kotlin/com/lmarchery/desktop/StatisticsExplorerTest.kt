@@ -162,9 +162,19 @@ class StatisticsExplorerTest {
         val validated = analysis.series.first { it.scope.status == EndStatus.VALIDATED }
         assertEquals(0, grids.getValue(validated.scope).getValue(ArchiveSlot.A).outsideFace.count)
         assertEquals(listOf(0f, .25f), validated.archives.getValue(ArchiveSlot.A).points.map { it.x })
+        val classicZones = validated.archives.getValue(ArchiveSlot.A).zoneDistribution
+        assertEquals(1, classicZones.counts.excludedMissCount)
+        assertEquals(1, classicZones.xRing?.frequency?.count)
+        assertEquals(listOf(10, 8), classicZones.zones.filter { it.frequency.count > 0 }.map { it.zone.score })
+        assertEquals(0, classicZones.outsideFace.count)
         val provisional = analysis.series.first { it.scope.status == EndStatus.EDITING }
         assertEquals(1, grids.getValue(provisional.scope).getValue(ArchiveSlot.A).counts.cancelledImpactCount)
         assertEquals(1, provisional.archives.getValue(ArchiveSlot.A).points.size)
+        val compoundZones = provisional.archives.getValue(ArchiveSlot.A).zoneDistribution
+        assertEquals(1, compoundZones.counts.cancelledImpactCount)
+        assertEquals(.05f, compoundZones.zones.first().zone.outerRadiusNormalized)
+        assertEquals(9, compoundZones.zones.single { it.frequency.count == 1 }.zone.score)
+        assertNull(compoundZones.xRing)
     }
 
     @Test fun `shared end UUIDs with same or divergent content retain both separate provenances`() {
@@ -191,6 +201,13 @@ class StatisticsExplorerTest {
             assertEquals(if (i == 0) 3 else 2, series.archives.getValue(ArchiveSlot.B).points.size)
             assertEquals(1, spatial.getValue(ArchiveSlot.A).outsideFace.count)
             assertEquals(if (i == 0) 1 else 0, spatial.getValue(ArchiveSlot.B).outsideFace.count)
+            val aZones = series.archives.getValue(ArchiveSlot.A).zoneDistribution
+            val bZones = series.archives.getValue(ArchiveSlot.B).zoneDistribution
+            assertEquals(100.0 / 3, aZones.zones.first().frequency.percentageOfRetained)
+            assertEquals(if (i == 0) 100.0 / 3 else 50.0, bZones.zones.first().frequency.percentageOfRetained)
+            assertEquals(spatial.getValue(ArchiveSlot.A).outsideImpacts, aZones.outsideImpacts)
+            assertEquals(spatial.getValue(ArchiveSlot.B).outsideImpacts, bZones.outsideImpacts)
+            assertEquals(1, series.zoneBarMaximum)
             val aField = HeatmapField(spatial.getValue(ArchiveSlot.A), HeatmapMetric.PERCENT)
             val bField = HeatmapField(spatial.getValue(ArchiveSlot.B), HeatmapMetric.PERCENT)
             assertEquals(100.0 / 3, aField.maximum)
@@ -220,7 +237,11 @@ class StatisticsExplorerTest {
             } })
             val grids = analysis.spatialGrids(8)
             for (series in analysis.series) series.archives.forEach { (slot, report) ->
-                assertEquals(report.grouping.counts, grids.getValue(series.scope).getValue(slot).counts)
+                val grid = grids.getValue(series.scope).getValue(slot)
+                assertEquals(report.grouping.counts, grid.counts)
+                assertEquals(grid.counts, report.zoneDistribution.counts)
+                assertEquals(grid.outsideImpacts, report.zoneDistribution.outsideImpacts)
+                assertEquals(grid.insideFace.count, report.zoneDistribution.zones.sumOf { it.frequency.count })
             }
         }
         archives.zip(bytes).forEach { (file, expected) -> assertContentEquals(expected, Files.readAllBytes(file.path)) }
@@ -277,10 +298,54 @@ class StatisticsExplorerTest {
         }
         val geometry = ExplorerArchiveGeometry(contexts, calculateSelectionGrouping(contexts))
         val spatial = geometry.spatial(SpatialGrid(64, 64))
+        val zones = geometry.zoneDistribution
+        assertEquals(count, zones.zones.sumOf { it.frequency.count })
+        assertEquals(spatial.insideFace, zones.insideFace)
+        assertSame(zones, geometry.zoneDistribution)
         val field = HeatmapField(spatial, HeatmapMetric.COUNT)
         assertEquals(count, geometry.points.size)
         assertEquals(count.toDouble(), (0 until 64).sumOf { row -> (0 until 64).sumOf { column -> field.value(column, row) } })
         assertEquals(1.5, assertNotNull(geometry.grouping.pooledNormalized.dispersion).diameter, 1e-7)
+    }
+
+    @Test fun `zone presentation follows exact custom profile boundaries even where archived scoring rounds`() {
+        val configuration = recipeArchive().sessions.single { it.ends.size == 72 }.initialConfiguration
+        val time = Instant.parse("2026-10-27T10:00:00Z")
+        fun id(value: Long) = UUID(0x4000, Long.MIN_VALUE + value).toString()
+        val endId = id(2)
+        var session = ConfiguredSession.create(id(1), ConfiguredSessionMetadata(
+            SessionDateTime.fromInstant(time, ZoneId.of("UTC")), "Frontières synthétiques D2g"), configuration, time)
+            .start(time).createNextEnd(endId, time)
+        val points = listOf(NormalizedPoint(.6f, 0f), NormalizedPoint(.6f, Float.MIN_VALUE),
+            NormalizedPoint(1f, 0f), NormalizedPoint(1f, Float.MIN_VALUE))
+        points.forEachIndexed { index, point ->
+            session = session.withImpact(endId, scoreArrowImpact(id(10L + index), index + 1,
+                configuration.targetType, point, configuration.scoringMode, createdAt = time))
+        }
+        session = session.validateEnd(endId, time).createNextEnd(id(3), time.plusSeconds(1))
+        val archive = assertIs<ArchiveV4Reconstruction.Accepted>(reconstructArchiveV4(snapshotArchiveV4(
+            listOf(TargetProfileSnapshot(configuration.targetType, configuration.regulatoryEdition)),
+            listOf(session), emptyList(), emptyList()))).archive
+        val catalog = ExplorerCatalog(open("limites.json", codec.encode(archive)), null)
+        val result = exploreStatistics(catalog, ExplorerQuery(ExplorerFilters(),
+            mapOf(catalog.sessions.single() to ExplorerEndSelection.WholeSession), INCLUDE_MISSES))
+
+        val validated = result.series.single { it.scope.status == EndStatus.VALIDATED }
+        val geometry = validated.archives.getValue(ArchiveSlot.A)
+        val report = geometry.zoneDistribution
+        assertEquals(listOf(42, 3), report.zones.map { it.zone.score })
+        assertEquals(listOf(1, 2), report.zones.map { it.frequency.count })
+        assertEquals(listOf(42, 42, 3, 3), validated.rows.single().origin.end.impacts.map { it.scoreFinal })
+        assertEquals(points.last(), report.outsideImpacts.single().point)
+        assertEquals(25.0, report.outsideFace.percentageOfRetained)
+        assertNull(report.xRing)
+        assertEquals(geometry.spatial(SpatialGrid(16, 16)).outsideImpacts, report.outsideImpacts)
+
+        val empty = result.series.single { it.scope.status == EndStatus.EDITING }
+        assertEquals(0, empty.zoneBarMaximum)
+        val emptyReport = empty.archives.getValue(ArchiveSlot.A).zoneDistribution
+        assertEquals(listOf(0, 0), emptyReport.zones.map { it.frequency.count })
+        assertNull(emptyReport.zones.first().frequency.percentageOfRetained)
     }
 
     private fun open(name: String, data: ByteArray): OpenedArchive {

@@ -141,6 +141,7 @@ internal fun ExplorerGlobalResults(applied: AppliedExploration, state: ExplorerV
                     }
                 }
             }
+            explorerZoneItems(series)
         }
         VerticalScrollbar(rememberScrollbarAdapter(list), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
     }
