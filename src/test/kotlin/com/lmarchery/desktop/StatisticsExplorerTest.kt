@@ -4,18 +4,33 @@ import com.lmarchery.core.export.ArchiveDocumentDecoder
 import com.lmarchery.core.export.ArchiveDocumentRead
 import com.lmarchery.core.export.ArchiveV3JsonCodec
 import com.lmarchery.core.export.ArchiveV4JsonCodec
+import com.lmarchery.core.model.NormalizedPoint
+import com.lmarchery.core.model.session.ArrowCountMode
 import com.lmarchery.core.model.session.EndStatus
+import com.lmarchery.core.model.time.SessionDateTime
+import com.lmarchery.core.scoring.archive.TargetProfileSnapshot
 import com.lmarchery.core.scoring.archive.v3.ArchiveV3Reconstruction
 import com.lmarchery.core.scoring.archive.v3.convertArchiveV2ToV3
 import com.lmarchery.core.scoring.archive.v4.convertArchiveV3ToV4
+import com.lmarchery.core.scoring.archive.v4.ArchiveV4Reconstruction
+import com.lmarchery.core.scoring.archive.v4.reconstructArchiveV4
+import com.lmarchery.core.scoring.archive.v4.snapshotArchiveV4
+import com.lmarchery.core.scoring.configured.ConfiguredSession
+import com.lmarchery.core.scoring.configured.ConfiguredSessionMetadata
 import com.lmarchery.core.scoring.grouping.GroupingMissPolicy.EXCLUDE_MISSES
 import com.lmarchery.core.scoring.grouping.GroupingMissPolicy.INCLUDE_MISSES
 import com.lmarchery.core.scoring.grouping.calculateEndGrouping
+import com.lmarchery.core.scoring.grouping.GroupingUnit
+import com.lmarchery.core.scoring.grouping.SpatialSector
+import com.lmarchery.core.scoring.scoreArrowImpact
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
 import java.time.LocalDate
+import java.time.Instant
+import java.time.ZoneId
+import java.util.UUID
 import kotlin.test.*
 
 class StatisticsExplorerTest {
@@ -34,12 +49,66 @@ class StatisticsExplorerTest {
         val first = all.series.single { it.scope.status == EndStatus.VALIDATED }
         assertEquals(listOf(mixed, reference), first.rows.map { it.origin.session })
         assertEquals(2, first.sessionCounts.getValue(ArchiveSlot.A))
+        assertEquals(setOf(ArchiveSlot.A), first.archives.keys)
+        assertEquals(4, first.archives.getValue(ArchiveSlot.A).grouping.counts.retainedImpactCount)
         val provisional = all.series.single { it.scope.status == EndStatus.EDITING }
         assertNull(provisional.rows.last().grouping.normalized.center)
+        val provisionalGeometry = provisional.archives.getValue(ArchiveSlot.A)
+        assertEquals(2, provisionalGeometry.grouping.ends.size)
+        assertEquals(1, provisionalGeometry.grouping.endMeansNormalized.center?.contributingEndCount)
+        assertNull(provisionalGeometry.grouping.endMeansNormalized.dispersion)
         assertTrue(provisional.rows.all { it.origin.configuration == provisional.scope.configuration })
         val onlyClassic = exploreStatistics(catalog, ExplorerQuery(
             ExplorerFilters(configuration = first.scope.configuration, status = EndStatus.VALIDATED), picks, INCLUDE_MISSES))
         assertEquals(first.rows, onlyClassic.series.single().rows)
+    }
+
+    @Test fun `pooled diameter spans ends while means and direction keep their own denominators`() {
+        val configuration = syntheticV4().sessions.first().initialConfiguration.copy(
+            arrowCountMode = ArrowCountMode.FREE, arrowCountPerEnd = null,
+        )
+        val time = Instant.parse("2026-10-27T10:00:00Z")
+        fun id(value: Long) = UUID(0x4000, Long.MIN_VALUE + value).toString()
+        var session = ConfiguredSession.create(id(1), ConfiguredSessionMetadata(
+            SessionDateTime.fromInstant(time, ZoneId.of("UTC")), "Synthétique D2f"), configuration, time).start(time)
+        val positions = listOf(listOf(-.75f, -.25f), listOf(.25f, .5f, .75f))
+        positions.forEachIndexed { endIndex, values ->
+            val endId = id(100L + endIndex)
+            val start = time.plusSeconds(endIndex * 10L)
+            session = session.createNextEnd(endId, start)
+            values.forEachIndexed { index, x ->
+                session = session.withImpact(endId, scoreArrowImpact(id(1000L + endIndex * 100 + index), index + 1,
+                    configuration.targetType, NormalizedPoint(x, 0f), configuration.scoringMode, createdAt = start))
+            }
+            session = session.validateEnd(endId, start.plusSeconds(1))
+        }
+        session = session.createNextEnd(id(200), time.plusSeconds(40))
+        val snapshot = snapshotArchiveV4(listOf(TargetProfileSnapshot(configuration.targetType, configuration.regulatoryEdition)),
+            listOf(session), emptyList(), emptyList())
+        val bytes = codec.encode(assertIs<ArchiveV4Reconstruction.Accepted>(reconstructArchiveV4(snapshot)).archive)
+        val file = open("global.json", bytes)
+        val catalog = ExplorerCatalog(file, null)
+        val selection = mapOf(catalog.sessions.single() to ExplorerEndSelection.WholeSession)
+        val result = exploreStatistics(catalog, ExplorerQuery(ExplorerFilters(), selection, INCLUDE_MISSES))
+        val validated = result.series.single { it.scope.status == EndStatus.VALIDATED }
+        val geometry = validated.archives.getValue(ArchiveSlot.A).grouping
+        assertEquals(5, geometry.counts.retainedImpactCount)
+        assertEquals(2, geometry.ends.size)
+        assertEquals(30.0, geometry.pooledMeasurementsIn(GroupingUnit.CENTIMETERS).dispersion?.diameter)
+        val mean = assertNotNull(geometry.endMeansIn(GroupingUnit.CENTIMETERS).dispersion)
+        assertEquals(10.0, mean.meanDiameter)
+        assertEquals(2, mean.contributingEndCount)
+        val spatial = result.spatialGrids(8).getValue(validated.scope).getValue(ArchiveSlot.A)
+        assertEquals(2, spatial.x.negative.count)
+        assertEquals(60.0, spatial.x.positive.percentageOfRetained)
+        assertEquals(5, spatial.y.onAxis.count)
+        assertEquals(3, spatial.sector(SpatialSector.DEGREES_0_TO_45).count)
+        assertEquals(1, spatial.cell(1, 4).frequency.count)
+        assertEquals(0, spatial.outsideFace.count)
+        val empty = result.series.single { it.scope.status == EndStatus.EDITING }
+        assertNull(empty.archives.getValue(ArchiveSlot.A).grouping.pooledNormalized.center)
+        assertNull(result.spatialGrids(32).getValue(empty.scope).getValue(ArchiveSlot.A).insideFace.percentageOfRetained)
+        assertContentEquals(bytes, Files.readAllBytes(file.path))
     }
 
     @Test fun `inclusive civil dates filter each archive with open bounds`() {
@@ -100,6 +169,11 @@ class StatisticsExplorerTest {
             val series = analysis.series.single()
             assertSame(a, series.byArchive.getValue(ArchiveSlot.A).single().origin.session.archive)
             assertSame(b, series.byArchive.getValue(ArchiveSlot.B).single().origin.session.archive)
+            val spatial = analysis.spatialGrids(16).getValue(series.scope)
+            assertEquals(3, series.archives.getValue(ArchiveSlot.A).points.size)
+            assertEquals(if (i == 0) 3 else 2, series.archives.getValue(ArchiveSlot.B).points.size)
+            assertEquals(1, spatial.getValue(ArchiveSlot.A).outsideFace.count)
+            assertEquals(if (i == 0) 1 else 0, spatial.getValue(ArchiveSlot.B).outsideFace.count)
             assertContentEquals(bytes, Files.readAllBytes(a.path))
             assertContentEquals(bBytes, Files.readAllBytes(b.path))
         }
@@ -123,6 +197,10 @@ class StatisticsExplorerTest {
             assertTrue(analysis.series.all { series -> series.rows.all {
                 it.origin.configuration == series.scope.configuration && it.origin.end.status == series.scope.status
             } })
+            val grids = analysis.spatialGrids(8)
+            for (series in analysis.series) series.archives.forEach { (slot, report) ->
+                assertEquals(report.grouping.counts, grids.getValue(series.scope).getValue(slot).counts)
+            }
         }
         archives.zip(bytes).forEach { (file, expected) -> assertContentEquals(expected, Files.readAllBytes(file.path)) }
         archives.zip(before).forEach { (file, expected) -> assertContentEquals(expected, sha256(file.path)) }

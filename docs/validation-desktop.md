@@ -31,7 +31,7 @@ Le build ne dépend d'aucun dépôt Maven privé. La lecture d'archives fonction
 hors ligne ; le premier téléchargement des dépendances nécessite le réseau.
 
 `gradle/lmarchery-core.ref`, le gitlink et le HEAD du sous-module doivent désigner
-`78c08b629ec98b73706a859cc3707d4b808f40da`. Les modifications des trois modules
+`ca851ec5e2adf06d10aee4c6c56bf6819d2a7687`. Les modifications des trois modules
 épinglés font échouer la configuration Gradle. Les produits vont dans
 `build/shared`, jamais dans le dépôt Android de travail.
 

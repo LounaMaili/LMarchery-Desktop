@@ -1,12 +1,18 @@
 package com.lmarchery.desktop
 
+import com.lmarchery.core.model.NormalizedPoint
 import com.lmarchery.core.model.session.End
 import com.lmarchery.core.model.session.EndConfiguration
 import com.lmarchery.core.model.session.EndStatus
 import com.lmarchery.core.scoring.configured.ConfiguredEnd
 import com.lmarchery.core.scoring.grouping.EndGrouping
 import com.lmarchery.core.scoring.grouping.GroupingMissPolicy
-import com.lmarchery.core.scoring.grouping.calculateEndGrouping
+import com.lmarchery.core.scoring.grouping.SelectionGrouping
+import com.lmarchery.core.scoring.grouping.SpatialDistribution
+import com.lmarchery.core.scoring.grouping.SpatialGrid
+import com.lmarchery.core.scoring.grouping.calculateSelectionGrouping
+import com.lmarchery.core.scoring.grouping.calculateSpatialDistribution
+import com.lmarchery.core.scoring.mixed.ConfiguredEndScore
 import com.lmarchery.core.scoring.mixed.EndConfigurationBinding
 import com.lmarchery.core.scoring.mixed.EndScoringContext
 import com.lmarchery.core.scoring.mixed.ScoringTotals
@@ -85,10 +91,32 @@ internal data class ExplorerQuery(
 internal data class ExplorerScope(val configuration: EndConfiguration, val status: EndStatus)
 internal data class ExplorerRow(val origin: ExplorerEnd, val grouping: EndGrouping, val score: ScoringTotals)
 
-internal class ExplorerSeries(val scope: ExplorerScope, val rows: List<ExplorerRow>) {
+internal class ExplorerSeries(
+    val scope: ExplorerScope,
+    val rows: List<ExplorerRow>,
+    val archives: Map<ArchiveSlot, ExplorerArchiveGeometry>,
+) {
     val byArchive = rows.groupBy { it.origin.session.slot }
     val sessionCounts = byArchive.mapValues { (_, rows) -> rows.map { it.origin.session }.distinct().size }
 }
+
+internal class ExplorerArchiveGeometry(
+    private val contexts: List<EndScoringContext>,
+    val grouping: SelectionGrouping,
+) {
+    // These are the archived positions for the scatter layer. The grid and classifications come from the core.
+    val points: List<NormalizedPoint> = buildList {
+        for (context in contexts) {
+            for (impact in context.end.activeImpacts) {
+                if (grouping.missPolicy == GroupingMissPolicy.INCLUDE_MISSES || !impact.isMiss) add(impact.point)
+            }
+        }
+    }
+
+    fun spatial(grid: SpatialGrid): SpatialDistribution = calculateSpatialDistribution(contexts, grid, grouping.missPolicy)
+}
+
+internal typealias ExplorerSpatialGrids = Map<ExplorerScope, Map<ArchiveSlot, SpatialDistribution>>
 
 internal enum class ExplorerEndOverlap { IDENTICAL, DIVERGENT, INDETERMINATE }
 internal data class ExplorerOverlap(
@@ -101,6 +129,11 @@ internal data class ExplorerOverlap(
 
 internal data class ExplorerAnalysis(val series: List<ExplorerSeries>, val overlap: ExplorerOverlap?) {
     val byArchive = series.flatMap { it.rows }.groupBy { it.origin.session.slot }
+
+    fun spatialGrids(resolution: Int): ExplorerSpatialGrids {
+        val grid = SpatialGrid(resolution, resolution)
+        return series.associate { group -> group.scope to group.archives.mapValues { (_, archive) -> archive.spatial(grid) } }
+    }
 }
 
 /** Work only on the selected ends. Scoring and grouping are separate projections from the shared core. */
@@ -108,18 +141,29 @@ internal fun exploreStatistics(catalog: ExplorerCatalog, query: ExplorerQuery): 
     val selection = catalog.sessions.filter { it in query.selections }.map { session ->
         query.eligibleSelection(session, query.filters.eligibleEnds(session))
     }.filter { it.isNotEmpty() }
-    val rows = selection.flatMap { ends ->
+    val selectedScores = selection.flatMap { ends ->
         val scores = summarizeConfiguredEnds(ends.map(ExplorerEnd::scoringContext)).ends
             .associateBy { it.context.end.uuid }
-        ends.map { end ->
-            val score = scores.getValue(end.end.uuid)
-            ExplorerRow(end, calculateEndGrouping(score.context, query.missPolicy), score.totals)
-        }
+        ends.map { end -> SelectedScore(end, scores.getValue(end.end.uuid)) }
     }
-    val scopes = rows.groupBy { ExplorerScope(it.origin.configuration, it.origin.end.status) }
-    return ExplorerAnalysis(scopes.map { (scope, members) -> ExplorerSeries(scope, members) },
-        auditExplorerOverlap(selection.flatten()))
+    val scopes = selectedScores.groupBy { ExplorerScope(it.origin.configuration, it.origin.end.status) }
+    val series = scopes.map { (scope, members) ->
+        val byArchive = members.groupBy { it.origin.session.slot }
+        val archives = byArchive.mapValues { (_, selected) ->
+            val contexts = selected.map { it.score.context }
+            ExplorerArchiveGeometry(contexts, calculateSelectionGrouping(contexts, query.missPolicy))
+        }
+        val rowsByOrigin = byArchive.flatMap { (slot, selected) ->
+            selected.zip(archives.getValue(slot).grouping.ends) { end, grouping ->
+                ExplorerRow(end.origin, grouping, end.score.totals)
+            }
+        }.associateBy { it.origin }
+        ExplorerSeries(scope, members.map { rowsByOrigin.getValue(it.origin) }, archives)
+    }
+    return ExplorerAnalysis(series, auditExplorerOverlap(selection.flatten()))
 }
+
+private data class SelectedScore(val origin: ExplorerEnd, val score: ConfiguredEndScore)
 
 /** Cross-archive identity evidence is reported independently of similarity or numerical measurements. */
 private fun auditExplorerOverlap(ends: List<ExplorerEnd>): ExplorerOverlap? {
