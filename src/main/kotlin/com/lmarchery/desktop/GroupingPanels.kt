@@ -191,15 +191,16 @@ private fun GroupingValue(
     modifier: Modifier,
     openEnd: (String) -> Unit,
 ) {
+    val minimumHeight = 126.dp
     if (end == null) {
-        Column(modifier.heightIn(min = 90.dp).padding(8.dp)) {
+        Column(modifier.heightIn(min = minimumHeight).padding(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text("Volée absente", style = MaterialTheme.typography.bodySmall)
         }
         return
     }
     Surface(onClick = { openEnd(end.endUuid) }, modifier = modifier, color = Color(0xfff3f5f0), shape = RoundedCornerShape(6.dp)) {
-        Column(Modifier.heightIn(min = 90.dp).padding(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.heightIn(min = minimumHeight).padding(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             val value = remember(end, unit, measure) { measure.read(end.measurementsIn(unit)) }
             Text(value.withUnit(unit), style = MaterialTheme.typography.bodyMedium)
