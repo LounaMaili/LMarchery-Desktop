@@ -26,7 +26,7 @@ Sous Windows, les mêmes tâches utilisent `gradlew.bat`. La cible MSI est prév
 
 1. Dans LMarchery Android, ouvrir **Sauvegardes** et choisir une option d’export JSON. Android ouvre son sélecteur système pour choisir le dossier ou le fournisseur de documents et le nom du fichier. L’export n’a donc pas d’emplacement fixe.
 2. Rendre le fichier `.lmarchery.json` choisi accessible sur l’ordinateur. Dans LMarchery Desktop, cliquer sur **Ouvrir une sauvegarde…** et sélectionner ce fichier dans le sélecteur.
-3. Choisir une séance, puis une volée. Le graphique de progression permet aussi de rejoindre son blason. Sélectionner une flèche dans la liste ou sur le blason pour consulter ses coordonnées, sa décision, ses repositionnements et son éventuelle annulation. Le fichier est consulté en lecture seule. L’archive validée reste en mémoire jusqu’à l’ouverture d’un autre fichier ou la fermeture de la fenêtre.
+3. Choisir une séance, puis une volée. Le graphique de progression permet aussi de rejoindre son blason. Sélectionner une flèche dans la liste ou sur le blason pour consulter ses coordonnées, sa décision, ses repositionnements et son éventuelle annulation. Le fichier est consulté en lecture seule. L’archive validée reste en mémoire jusqu’à l’ouverture réussie d’un autre fichier dans le même emplacement ou la fermeture de la fenêtre.
 
 Les archives personnelles restent hors du dépôt Git. Les tests versionnés utilisent uniquement des données synthétiques.
 
@@ -51,12 +51,15 @@ Le détail du contrat et des limites est dans l'[ADR D2](docs/adr/001-vues-analy
 
 ## Comparer des séances
 
-Dans une archive qui contient au moins deux séances, choisir **Comparer deux
-séances** dans la liste de gauche. Les boutons **Changer** définissent la séance
-A et la séance B. L’écran affiche les groupes qui partagent une configuration
+Ouvrir une archive puis choisir **Comparer deux séances** dans la liste de gauche
+si elle contient au moins deux séances. Pour comparer deux fichiers, utiliser
+**Ouvrir l’archive B…**, puis **Comparer deux séances**. Chaque carte indique son
+archive et les boutons **Changer** choisissent les deux séances. Le bouton
+**Comparer dans l’archive affichée** revient au mode d’une seule archive si elle
+contient au moins deux séances. L’écran affiche les groupes qui partagent une configuration
 exacte, les volumes, les scores validés, les moyennes et les pourcentages avec
 leurs plafonds. Une barre de progression ouvre la volée d’origine.
 
 Les autres configurations restent identifiables sur chaque séance. Voir le
 [contrat de comparaison](docs/adr/002-comparaison-seances-d2b.md) et la
-[recette avec des séances synthétiques](docs/validation-desktop.md#recette-d2b).
+[recette entre deux archives synthétiques](docs/validation-desktop.md#recette-d2c).

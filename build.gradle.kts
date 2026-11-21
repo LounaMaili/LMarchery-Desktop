@@ -57,7 +57,7 @@ tasks.register<JavaExec>("writeDemoArchive") {
     description = "Génère les archives V4 synthétiques pour les recettes graphiques."
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass = "com.lmarchery.desktop.DemoArchiveKt"
-    args(listOf("d1-synthetique", "d2-recette").map {
+    args(listOf("d1-synthetique", "d2-recette", "d2c-archive-b").map {
         layout.buildDirectory.file("demo/$it.lmarchery.json").get().asFile.absolutePath
     })
 }

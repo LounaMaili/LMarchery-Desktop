@@ -33,15 +33,23 @@ private val track = Color(0xffe0e7e1)
 
 @Composable
 internal fun ComparisonScreen(
-    sessions: List<SessionSource>,
-    left: SessionSource,
-    right: SessionSource,
-    setLeft: (String) -> Unit,
-    setRight: (String) -> Unit,
-    openSession: (sessionId: String, endId: String?) -> Unit,
+    pair: ArchiveComparison,
+    originLabel: (OpenedArchive) -> String,
+    switchMode: (() -> Unit)?,
+    select: (ComparisonSeat, ArchiveSession) -> Unit,
+    openSession: (ComparisonSeat, endId: String?) -> Unit,
 ) {
-    var picking by remember { mutableStateOf<String?>(null) }
+    var picking by remember(pair.left.archive, pair.right.archive) { mutableStateOf<ComparisonSeat?>(null) }
     val sessionListState = rememberLazyListState()
+    val comparison by key(pair) {
+        produceState<Result<SessionComparison>?>(null, pair) {
+            value = withContext(Dispatchers.Default) {
+                try { Result.success(pair.analyze()) }
+                catch (error: MixedScoringException) { Result.failure(error) }
+            }
+        }
+    }
+    val showParent = !pair.sameArchive && pair.left.archive.filename == pair.right.archive.filename
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(), state = sessionListState,
@@ -50,24 +58,25 @@ internal fun ComparisonScreen(
         ) {
             item {
                 Text("Comparer deux séances", style = MaterialTheme.typography.headlineMedium)
-                Text("Configurations exactes dans cette sauvegarde", style = MaterialTheme.typography.bodyMedium)
-            }
-            item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ComparisonSessionCard("Séance A", left.header, Modifier.weight(1f),
-                        pick = { picking = "A" }, open = { openSession(left.header.uuid, null) })
-                    ComparisonSessionCard("Séance B", right.header, Modifier.weight(1f),
-                        pick = { picking = "B" }, open = { openSession(right.header.uuid, null) })
+                Text(if (pair.sameArchive) "Deux séances de la même archive" else "Une séance par archive",
+                    style = MaterialTheme.typography.bodyMedium)
+                switchMode?.let { change ->
+                    TextButton(onClick = change) {
+                        Text(if (pair.sameArchive) "Comparer les archives A et B" else "Comparer dans l’archive affichée")
+                    }
                 }
             }
             item {
-                key(left.header.uuid, right.header.uuid) {
-                    val comparison by produceState<Result<SessionComparison>?>(null, left, right) {
-                        value = withContext(Dispatchers.Default) {
-                            try { Result.success(compareSessions(analyzeSession(left), analyzeSession(right))) }
-                            catch (error: MixedScoringException) { Result.failure(error) }
-                        }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (seat in ComparisonSeat.entries) {
+                        val session = pair[seat]
+                        ComparisonSessionCard(seat, session, originLabel(session.archive), showParent,
+                            Modifier.weight(1f), pick = { picking = seat }, open = { openSession(seat, null) })
                     }
+                }
+            }
+            item {
+                key(pair) {
                     val result = comparison
                     when {
                         result == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -82,21 +91,22 @@ internal fun ComparisonScreen(
             Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 6.dp))
     }
     picking?.let { side ->
-        val excludedId = if (side == "A") right.header.uuid else left.header.uuid
-        val selectedId = if (side == "A") left.header.uuid else right.header.uuid
+        val current = pair[side]
+        val choices = remember(pair, side) { pair.candidates(side) }
         Dialog(onDismissRequest = { picking = null }) {
             Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Choisir la séance $side", style = MaterialTheme.typography.titleLarge)
-                    val choices = remember(sessions, excludedId) { sessions.filter { it.header.uuid != excludedId } }
+                    Text("${originLabel(current.archive)} · ${current.archive.filename}",
+                        style = MaterialTheme.typography.bodySmall)
                     LazyColumn(Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        items(choices, key = { it.header.uuid }) { source ->
-                            val header = source.header
+                        items(choices, key = { it.header.uuid }) { session ->
+                            val header = session.header
                             Surface(onClick = {
-                                if (side == "A") setLeft(header.uuid) else setRight(header.uuid)
+                                select(side, session)
                                 picking = null
-                            }, color = if (header.uuid == selectedId) track else Color.Transparent,
+                            }, color = if (session === current) track else Color.Transparent,
                                 modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(6.dp)) {
                                 Column(Modifier.padding(10.dp)) {
                                     Text(header.title, fontWeight = FontWeight.SemiBold)
@@ -113,10 +123,23 @@ internal fun ComparisonScreen(
 }
 
 @Composable
-private fun ComparisonSessionCard(side: String, header: SessionHeader, modifier: Modifier, pick: () -> Unit, open: () -> Unit) {
+private fun ComparisonSessionCard(
+    seat: ComparisonSeat,
+    session: ArchiveSession,
+    originLabel: String,
+    showParent: Boolean,
+    modifier: Modifier,
+    pick: () -> Unit,
+    open: () -> Unit,
+) {
+    val archive = session.archive
+    val header = session.header
     Surface(modifier, color = Color.White, shape = RoundedCornerShape(10.dp)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(side, style = MaterialTheme.typography.labelLarge)
+            Text("Séance $seat", style = MaterialTheme.typography.labelLarge)
+            Text("$originLabel · JSON V${archive.version}", style = MaterialTheme.typography.labelMedium)
+            Text(archive.filename, style = MaterialTheme.typography.bodySmall)
+            if (showParent) Text(archive.path.parent.toString(), style = MaterialTheme.typography.bodySmall)
             Text(header.title, style = MaterialTheme.typography.titleMedium)
             Text(header.date.label(), style = MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick = pick) { Text("Changer") }
@@ -126,9 +149,19 @@ private fun ComparisonSessionCard(side: String, header: SessionHeader, modifier:
 }
 
 @Composable
-internal fun ComparisonResults(comparison: SessionComparison, openSession: (sessionId: String, endId: String?) -> Unit) {
+internal fun ComparisonResults(comparison: SessionComparison, openSession: (ComparisonSeat, endId: String?) -> Unit) {
     var groupIndex by remember(comparison) { mutableStateOf(0) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        comparison.repeatedUuid?.let { relation ->
+            Panel {
+                Text("Même UUID de séance dans les deux archives", style = MaterialTheme.typography.titleSmall)
+                Text(when (relation) {
+                    RepeatedSessionUuid.EQUAL_CONTENT -> "Les instantanés de séance sont égaux. Chaque résultat reste associé à son archive."
+                    RepeatedSessionUuid.DIFFERENT_CONTENT -> "Les instantanés de séance diffèrent. Chaque résultat conserve son propre contenu."
+                    RepeatedSessionUuid.DIFFERENT_REPRESENTATION -> "Les formats représentent cette séance différemment. Chaque résultat conserve les données de son archive."
+                }, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
         if (comparison.groups.isEmpty()) {
             Panel {
                 Text("Aucune configuration commune", style = MaterialTheme.typography.titleLarge)
@@ -168,7 +201,7 @@ private fun ConfigurationsOutsideComparison(side: String, configurations: List<E
 }
 
 @Composable
-private fun CompareGroup(group: ComparedGroup, openSession: (sessionId: String, endId: String?) -> Unit) {
+private fun CompareGroup(group: ComparedGroup, openSession: (ComparisonSeat, endId: String?) -> Unit) {
     Panel {
         Text("Configuration commune · ${group.configuration.shortLabel()}", style = MaterialTheme.typography.titleMedium)
         Text(group.configuration.editionLabel(), style = MaterialTheme.typography.bodySmall)
@@ -196,7 +229,7 @@ private fun CompareGroup(group: ComparedGroup, openSession: (sessionId: String, 
 }
 
 @Composable
-internal fun ComparisonProgression(group: ComparedGroup, openSession: (sessionId: String, endId: String) -> Unit) {
+internal fun ComparisonProgression(group: ComparedGroup, openSession: (ComparisonSeat, endId: String) -> Unit) {
     Panel {
         Text("Évolution par index de volée", style = MaterialTheme.typography.titleMedium)
         Text("Chaque barre indique le pourcentage sur les flèches actives, de 0 à 100 %. Vert pour les volées validées et ocre pour les provisoires.",
@@ -209,8 +242,8 @@ internal fun ComparisonProgression(group: ComparedGroup, openSession: (sessionId
                 Column(Modifier.width(150.dp).background(Color(0xfff3f5f0), RoundedCornerShape(8.dp)).padding(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Volée ${item.index}", style = MaterialTheme.typography.titleSmall)
-                    TimelineBar("A", item.left) { openSession(group.left.header.uuid, it) }
-                    TimelineBar("B", item.right) { openSession(group.right.header.uuid, it) }
+                    TimelineBar("A", item.left) { openSession(ComparisonSeat.A, it) }
+                    TimelineBar("B", item.right) { openSession(ComparisonSeat.B, it) }
                 }
             }
         }

@@ -1,8 +1,8 @@
 # ADR 003 — Proposition pour les groupements et la dispersion
 
-Statut proposé. La livraison D2b se limite à la comparaison des statistiques de
-score. L’implémentation des mesures géométriques dépend d’une décision côté cœur
-partagé.
+Statut proposé. Les comparaisons Desktop D2 présentent les statistiques de
+score. L’implémentation des mesures géométriques dépend d’une décision côté
+cœur partagé.
 
 ## État du cœur épinglé
 
@@ -46,7 +46,10 @@ et la géométrie ne sert pas à réattribuer un score.
 - Pour zéro point, seul l’effectif vaut zéro. Pour un point, le centre et le
   décalage sont définis. La dispersion, le rayon moyen et le diamètre restent
   absents tant qu’il y a moins de deux points. Pour plusieurs points coïncidents,
-  ces trois mesures valent zéro.
+  ces trois mesures valent zéro. Signaler l’effectif insuffisant dans l’affichage.
+- Présenter le centrage (centre moyen et décalage) et la dispersion (écarts,
+  rayon et diamètre) comme deux mesures distinctes. Un groupe serré peut être
+  loin du centre du blason.
 - Les axes suivent le repère enregistré, x vers la droite et y vers le bas.
   Calculer en `Double` sur des coordonnées finies. Conserver les valeurs en
   unités de rayon, avec `cm = valeur × (diameterCm / 2)` et `mm = cm × 10`.
