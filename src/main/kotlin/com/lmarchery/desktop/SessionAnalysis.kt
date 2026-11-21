@@ -12,6 +12,8 @@ import com.lmarchery.core.scoring.archive.TargetProfileSnapshot
 import com.lmarchery.core.scoring.configured.ConfiguredSession
 import com.lmarchery.core.scoring.configured.EndConfigurationOrigin
 import com.lmarchery.core.scoring.configured.summarizeConfiguredSession
+import com.lmarchery.core.scoring.grouping.GroupingMissPolicy
+import com.lmarchery.core.scoring.grouping.summarizeEndGroupings
 import com.lmarchery.core.scoring.mixed.*
 
 internal data class SessionHeader(
@@ -56,6 +58,18 @@ internal data class SessionAnalysis(
     val ends: List<EndReading>,
     val legacy: SessionScoreSummary?,
 ) {
+    // The archive owns this analysis cache. Each policy is evaluated once, off the UI thread.
+    private val withMisses by lazy { calculateGroupings(GroupingMissPolicy.INCLUDE_MISSES) }
+    private val withoutMisses by lazy { calculateGroupings(GroupingMissPolicy.EXCLUDE_MISSES) }
+
+    fun groupings(policy: GroupingMissPolicy): SessionGroupings = when (policy) {
+        GroupingMissPolicy.INCLUDE_MISSES -> withMisses
+        GroupingMissPolicy.EXCLUDE_MISSES -> withoutMisses
+    }
+
+    private fun calculateGroupings(policy: GroupingMissPolicy) =
+        SessionGroupings(policy, summarizeEndGroupings(summary.ends.map { it.context }, policy))
+
     val heterogeneous: Boolean get() = summary.homogeneity == ConfigurationHomogeneity.HETEROGENEOUS
     val validatedTens: Int = ends.asSequence().filter { it.end.status == EndStatus.VALIDATED }
             .sumOf { it.end.activeImpacts.count { impact -> impact.scoreFinal == 10 } }
