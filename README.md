@@ -47,3 +47,16 @@ Les clics répétés sur des flèches superposées permettent de les sélectionn
 de rôle. La consultation ne modifie ni coordonnées ni scores.
 
 Le détail du contrat et des limites est dans l'[ADR D2](docs/adr/001-vues-analyse-d2.md).
+
+
+## Comparer des séances
+
+Dans une archive qui contient au moins deux séances, choisir **Comparer deux
+séances** dans la liste de gauche. Les boutons **Changer** définissent la séance
+A et la séance B. L’écran affiche les groupes qui partagent une configuration
+exacte, les volumes, les scores validés, les moyennes et les pourcentages avec
+leurs plafonds. Une barre de progression ouvre la volée d’origine.
+
+Les autres configurations restent identifiables sur chaque séance. Voir le
+[contrat de comparaison](docs/adr/002-comparaison-seances-d2b.md) et la
+[recette avec des séances synthétiques](docs/validation-desktop.md#recette-d2b).

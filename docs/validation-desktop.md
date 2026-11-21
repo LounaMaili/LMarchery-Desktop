@@ -130,3 +130,25 @@ Cette recette porte sur la vraie fenêtre Fedora et le paquet local. Les tests d
 rendu Compose hors écran couvrent aussi les positions et couleurs, ainsi que la
 navigation à la dernière volée. La recette Windows/MSI et les essais sur matériel
 physique se qualifient séparément.
+
+
+## Recette D2b
+
+Ouvrir `build/demo/d2-recette.lmarchery.json` généré par `writeDemoArchive`, puis
+entrer dans **Comparer deux séances**.
+
+1. Sélectionner **Séance mixte · salle et extérieur** (A) et **Recette ·
+   comparaison classique à 18 m** (B). Vérifier l’unique configuration classique
+   commune et la configuration poulies signalée hors comparaison.
+2. Vérifier A à 19 pts, 1 volée et 3 flèches, avec 63,3 % sur 30 pts actifs.
+   Vérifier B à 18 pts, 2 volées et 2 flèches, avec 90,0 % sur 20 pts actifs et
+   30,0 % sur la capacité de 60 pts. La moyenne de B est de 9,00 pts par flèche
+   et par volée. A compte un 10, un 9, un X et un M.
+3. Dans la progression, cliquer la volée #1 de A et contrôler son blason, puis
+   revenir à la comparaison. B présente aussi #2 validée et #3 provisoire vide.
+   Les emplacements A correspondants sont absents de la configuration commune.
+4. Remplacer B par la séance au profil personnalisé. Le diagnostic doit afficher
+   l’absence de configuration commune et les configurations disponibles de
+   chaque côté. Vérifier la lisibilité au minimum de fenêtre de 810 × 520.
+5. Contrôler les empreintes des fichiers après la recette. La qualification du
+   paquet Windows/MSI, ainsi que les essais sur matériel physique, restent à part.

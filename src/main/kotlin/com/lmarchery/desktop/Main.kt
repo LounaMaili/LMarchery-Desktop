@@ -152,6 +152,12 @@ private fun MessagePanel(title: String, detail: String) {
 @Composable
 private fun ArchiveScreen(archive: OpenedArchive, selectedId: String?, select: (String) -> Unit) {
     val selected = remember(archive, selectedId) { archive.sessions.find { it.header.uuid == selectedId } }
+    var comparing by remember(archive) { mutableStateOf(false) }
+    var leftId by remember(archive) { mutableStateOf<String?>(null) }
+    var rightId by remember(archive) { mutableStateOf<String?>(null) }
+    var openedEnd by remember(archive) { mutableStateOf<String?>(null) }
+    val left = remember(archive, leftId) { archive.sessions.find { it.header.uuid == leftId } }
+    val right = remember(archive, rightId) { archive.sessions.find { it.header.uuid == rightId } }
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.width(278.dp).fillMaxHeight().background(Color(0xffeff2ed))) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -160,14 +166,31 @@ private fun ArchiveScreen(archive: OpenedArchive, selectedId: String?, select: (
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("JSON V" + archive.version + " · " + archive.sessions.size + " séance(s) · Lecture seule",
                     style = MaterialTheme.typography.bodySmall, color = quiet)
+                if (archive.sessions.size >= 2) {
+                    OutlinedButton(onClick = {
+                        if (comparing) {
+                            comparing = false
+                        } else {
+                            if (leftId == null || rightId == null) {
+                                leftId = selectedId ?: archive.sessions.first().header.uuid
+                                rightId = archive.sessions.first { it.header.uuid != leftId }.header.uuid
+                            }
+                            comparing = true
+                        }
+                    }) { Text(if (comparing) "Retour aux séances" else "Comparer deux séances") }
+                }
             }
             HorizontalDivider(color = line)
             LazyColumn(contentPadding = PaddingValues(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 items(archive.sessions, key = { it.header.uuid }) { session ->
                     val entry = session.header
-                    val active = entry.uuid == selectedId
+                    val active = !comparing && entry.uuid == selectedId
                     Surface(
-                        onClick = { select(entry.uuid) }, color = if (active) validBackground else Color.Transparent,
+                        onClick = {
+                            comparing = false
+                            openedEnd = null
+                            select(entry.uuid)
+                        }, color = if (active) validBackground else Color.Transparent,
                         shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -181,16 +204,22 @@ private fun ArchiveScreen(archive: OpenedArchive, selectedId: String?, select: (
             }
         }
         VerticalDivider(color = line)
-        if (selected == null) {
-            MessagePanel("Aucune séance", "Cette sauvegarde est valide et ne contient aucune séance.")
-        } else {
-            key(archive, selected.header.uuid) { SessionScreen(selected, archive.catalog) }
+        when {
+            comparing && left != null && right != null -> ComparisonScreen(
+                archive.sessions, left, right, setLeft = { leftId = it }, setRight = { rightId = it },
+            ) { sessionId, endId ->
+                openedEnd = endId
+                select(sessionId)
+                comparing = false
+            }
+            selected == null -> MessagePanel("Aucune séance", "Cette sauvegarde est valide et ne contient aucune séance.")
+            else -> key(archive, selected.header.uuid) { SessionScreen(selected, archive.catalog, openedEnd) }
         }
     }
 }
 
 @Composable
-private fun SessionScreen(source: SessionSource, catalog: EquipmentCatalog?) {
+private fun SessionScreen(source: SessionSource, catalog: EquipmentCatalog?, initialEnd: String?) {
     val result by produceState<Result<SessionAnalysis>?>(null, source) {
         value = withContext(Dispatchers.Default) {
             try { Result.success(analyzeSession(source)) }
@@ -199,9 +228,9 @@ private fun SessionScreen(source: SessionSource, catalog: EquipmentCatalog?) {
     }
     val analysis = result?.getOrNull()
     val issue = result?.exceptionOrNull()
-    var expandedEnd by remember { mutableStateOf<String?>(null) }
+    var expandedEnd by remember { mutableStateOf(initialEnd) }
     val list = rememberLazyListState()
-    var requestedEnd by remember { mutableStateOf<String?>(null) }
+    var requestedEnd by remember { mutableStateOf(initialEnd) }
     LaunchedEffect(requestedEnd, analysis) {
         val id = requestedEnd ?: return@LaunchedEffect
         val current = analysis ?: return@LaunchedEffect
@@ -467,7 +496,7 @@ private fun EndConfiguration.countLabel(): String =
 internal fun EndConfiguration.editionLabel(): String =
     "Profil " + targetType.uuid + " · édition " + (regulatoryEdition ?: "non déclarée")
 
-private fun SessionDateTime.label(): String = localDateTime.format(civilFormatter) + " · " + zoneId.id + " (" + offset + ")"
+internal fun SessionDateTime.label(): String = localDateTime.format(civilFormatter) + " · " + zoneId.id + " (" + offset + ")"
 private fun SessionStatus.label(): String = when (this) {
     SessionStatus.DRAFT -> "Brouillon"
     SessionStatus.IN_PROGRESS -> "En cours"
@@ -482,10 +511,10 @@ private fun EndConfigurationOrigin?.label(): String = when (this) {
     EndConfigurationOrigin.LegacyDerived -> "Configuration dérivée de l’historique"
 }
 
-private fun ScoringTotals.describe(): String = score.toString() + " pts · " + endCount +
+internal fun ScoringTotals.describe(): String = score.toString() + " pts · " + endCount +
     " volée(s) · " + impactCount + " flèche(s)"
-private fun Double?.formatted(): String = this?.let { String.format(french, "%.2f", it) } ?: "—"
-private fun Double?.formattedPercent(): String = this?.let { String.format(french, "%.1f %%", it) } ?: "—"
+internal fun Double?.formatted(): String = this?.let { String.format(french, "%.2f", it) } ?: "—"
+internal fun Double?.formattedPercent(): String = this?.let { String.format(french, "%.1f %%", it) } ?: "—"
 
 private fun ScoreDecisionKind.label(): String = when (this) {
     ScoreDecisionKind.GEOMETRY -> "Géométrie"

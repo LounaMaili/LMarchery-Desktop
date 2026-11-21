@@ -18,8 +18,12 @@ Les formats V3 et V4 couvrent les configurations par volée et, en V4, les annul
 Le premier lot D2 affiche le blason exact, les impacts, les annulations, les
 repositionnements et les décisions conservées. Il présente la progression des
 volées et un histogramme des scores finaux validés, séparés par configuration exacte.
-Les comparaisons entre séances et les mesures de groupement restent à développer.
+D2b compare deux séances de la même archive pour leurs configurations communes
+et permet d’ouvrir les volées des deux séries. Les groupements et la dispersion
+font l’objet d’une proposition pour le cœur partagé.
 Qualifier le paquet Windows et la recette graphique séparément de la CI.
 
-Voir [ADR 001 — Vues D2](adr/001-vues-analyse-d2.md) et
-[validation Desktop](validation-desktop.md).
+Voir [ADR 001 — Vues D2](adr/001-vues-analyse-d2.md),
+[ADR 002 — Comparaison de séances](adr/002-comparaison-seances-d2b.md),
+[ADR 003 — Proposition de groupements](adr/003-proposition-groupements-dispersion.md)
+et [validation Desktop](validation-desktop.md).
