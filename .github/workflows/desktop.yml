@@ -1,0 +1,60 @@
+name: Desktop
+
+on:
+  push:
+    branches: [main, 'codex/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    name: JVM et distribution (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Cœur public épinglé, sans secret
+        shell: bash
+        run: git -c credential.helper= submodule update --init
+      - uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.8.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@da187c8e6ffbd3802e00f2477aa5a822b25f2dda # v4.4.4
+        with:
+          cache-disabled: true
+      - name: Tests JVM et distribution native
+        shell: bash
+        run: |
+          ./gradlew --no-daemon --stacktrace --dependency-verification=strict test createDistributable
+          find build -path '*/libs/*.jar' -type f -print0 | sort -z | xargs -0 sha256sum > build/jars.sha256
+      - name: Reconstruction hors ligne des JAR
+        shell: bash
+        run: |
+          ./gradlew --no-daemon --offline --rerun-tasks jar :core:model:jar :core:scoring:jar :core:export:jar
+          sha256sum --check build/jars.sha256
+      - name: Rapports de tests
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tests-${{ matrix.os }}
+          path: |
+            build/reports/tests/
+            build/test-results/
+            build/shared/*/reports/tests/
+            build/shared/*/test-results/
+          if-no-files-found: error
+          retention-days: 14

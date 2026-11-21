@@ -6,7 +6,7 @@ Le lot D1 ouvre les sauvegardes JSON V1 à V4 et présente les scores, les volé
 ## Construire et lancer
 
 Installer Git et un JDK 21 complet, puis sélectionner ce JDK avec `JAVA_HOME`.
-Le premier build télécharge les dépendances. Le sous-module requiert un accès Git au dépôt LMarchery.
+Le premier build télécharge les dépendances. Le sous-module public est téléchargé en HTTPS, sans clé SSH.
 
 ```sh
 git submodule update --init
@@ -30,6 +30,7 @@ Sous Windows, les mêmes tâches utilisent `gradlew.bat`. La cible MSI est prév
 
 Les archives personnelles restent hors du dépôt Git. Les tests versionnés utilisent uniquement des données synthétiques.
 
+- [Validation Desktop, CI et dépendances](docs/validation-desktop.md)
 - [Architecture et compatibilité des archives](docs/architecture.md)
 - [Feuille de route](docs/roadmap.md)
 - [Étude du résumé statistique Android](docs/statistiques-android.md)
