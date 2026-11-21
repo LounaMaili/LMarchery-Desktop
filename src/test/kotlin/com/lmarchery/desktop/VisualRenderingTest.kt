@@ -1,6 +1,9 @@
 package com.lmarchery.desktop
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -9,6 +12,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Density
 import com.lmarchery.core.model.target.TargetZone
 import com.lmarchery.core.scoring.fixtures.ClassicTargetFixtures
+import com.lmarchery.core.scoring.grouping.GroupingMissPolicy.INCLUDE_MISSES
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import java.io.ByteArrayInputStream
@@ -128,6 +132,58 @@ class VisualRenderingTest {
             assertEquals(ComparisonSeat.A to left.ends.first().end.uuid, selected)
             tap(scene, 68f, 225f)
             assertEquals(ComparisonSeat.B to right.ends.first().end.uuid, selected)
+        } finally { scene.close() }
+    }
+
+    @Test fun `grouping overlay renders a separate centroid and mean radius while impacts stay clickable`(): Unit = runBlocking {
+        val analysis = analyzeSession(SessionSource.Configured(syntheticV4().sessions.first()))
+        val end = analysis.ends.first()
+        val grouping = analysis.groupings(INCLUDE_MISSES).byEnd.getValue(end.end.uuid)
+        var radius by mutableStateOf(false)
+        var selected: String? = null
+        val scene = ImageComposeScene(400, 400, Density(1f), coroutineContext = coroutineContext) {
+            DesktopTheme {
+                TargetPlot(end.configuration.targetType, end.end.impacts, emptySet(), null, false, 1.2f,
+                    Modifier.fillMaxSize(), grouping.normalized, radius) { selected = it }
+            }
+        }
+        try {
+            val baseline = render(scene, "groupement-centre")
+            val ink = 0xff006c60.toInt()
+            assertEquals(ink, baseline.getRGB(275, 180))
+            radius = true
+            val extended = render(scene, "groupement-rayon")
+            assertTrue((120..132).any { y -> (268..282).any { x ->
+                extended.getRGB(x, y) == ink && baseline.getRGB(x, y) != ink
+            } })
+            tap(scene, 200f, 200f)
+            assertEquals(end.end.impacts.first().uuid, selected)
+            tap(scene, 242f, 200f)
+            assertEquals(end.end.impacts[1].uuid, selected)
+            tap(scene, 275f, 180f)
+            assertEquals(end.end.impacts[1].uuid, selected)
+        } finally { scene.close() }
+    }
+
+    @Test fun `cross archive grouping cards open their own seat even when end UUIDs match`(): Unit = runBlocking {
+        val recipe = recipeArchive()
+        val left = analyzeSession(SessionSource.Configured(recipe.sessions.first()))
+        val right = analyzeSession(SessionSource.Configured(crossArchive(recipe).sessions.first()))
+        val groups = compareGroupings(left.groupings(INCLUDE_MISSES), right.groupings(INCLUDE_MISSES), left.sessionConfiguration)
+        val id = left.ends.first().end.uuid
+        assertEquals(id, right.ends.first().end.uuid)
+        var selected: Pair<ComparisonSeat, String>? = null
+        val scene = ImageComposeScene(840, 620, Density(1f), coroutineContext = coroutineContext) {
+            DesktopTheme {
+                GroupingComparisonPanel(groups, GroupingDisplay(), {}) { seat, end -> selected = seat to end }
+            }
+        }
+        try {
+            render(scene, "groupement-comparaison")
+            tap(scene, 64f, 284f)
+            assertEquals(ComparisonSeat.A to id, selected)
+            tap(scene, 64f, 405f)
+            assertEquals(ComparisonSeat.B to id, selected)
         } finally { scene.close() }
     }
 

@@ -1,14 +1,21 @@
 package com.lmarchery.desktop
 
+import com.lmarchery.core.model.NormalizedPoint
 import com.lmarchery.core.export.ArchiveV4JsonCodec
+import com.lmarchery.core.model.session.ArrowCountMode
+import com.lmarchery.core.model.session.End
 import com.lmarchery.core.model.session.EndStatus
+import com.lmarchery.core.model.session.Session
+import com.lmarchery.core.model.session.SessionStatus
 import com.lmarchery.core.scoring.grouping.GroupingMissPolicy.EXCLUDE_MISSES
 import com.lmarchery.core.scoring.grouping.GroupingMissPolicy.INCLUDE_MISSES
 import com.lmarchery.core.scoring.grouping.GroupingUnit
 import com.lmarchery.core.scoring.grouping.calculateEndGrouping
+import com.lmarchery.core.scoring.scoreArrowImpact
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.UUID
 import kotlin.test.*
 
 class SessionGroupingsTest {
@@ -104,6 +111,49 @@ class SessionGroupingsTest {
         assertNotEquals(endA?.normalized, endB?.normalized)
         assertContentEquals(inputA, Files.readAllBytes(a.path))
         assertContentEquals(inputB, Files.readAllBytes(b.path))
+    }
+
+    @Test fun `large grouping preserves extreme lengths when its centroid is outside the plot`() {
+        val archive = opened("legacy.json", golden("v1-rich-golden.json"))
+        val source = archive.sessions.filterIsInstance<SessionSource.Legacy>().first { it.session.ends.isNotEmpty() }
+        val template = source.session
+        val start = template.createdAt
+        val size = 20_000
+        val points = List(size) { i ->
+            if (i == 0) NormalizedPoint(Float.MAX_VALUE, 0f)
+            else NormalizedPoint((i % 100) / 100f, ((i / 100) % 100) / 100f)
+        }
+        val impacts = points.mapIndexed { i, point ->
+            scoreArrowImpact(UUID(0x4000, Long.MIN_VALUE + i).toString(), i + 1, template.targetType, point,
+                template.scoringMode, createdAt = start)
+        }
+        val end = End(UUID(0x4001, Long.MIN_VALUE).toString(), 1, EndStatus.EDITING, impacts,
+            createdAt = start, updatedAt = start)
+        val session = Session(UUID(0x4002, Long.MIN_VALUE).toString(), template.date, SessionStatus.IN_PROGRESS,
+            startedAt = start, title = "Grand nuage synthétique", targetType = template.targetType,
+            distanceM = template.distanceM, arrowCountMode = ArrowCountMode.FREE, isIndoor = template.isIndoor,
+            scoringMode = template.scoringMode, ends = listOf(end), createdAt = start, updatedAt = start)
+        val analysis = analyzeSession(SessionSource.Legacy(session, source.profile))
+        val results = analysis.groupings(INCLUDE_MISSES)
+        val result = results.byEnd.getValue(end.uuid)
+        val center = assertNotNull(result.normalized.center)
+        assertEquals(size, result.impactCount)
+        assertNull(TargetViewport(400f, 400f, 2f).project(center.x, center.y))
+        val diameter = assertNotNull(result.measurementsIn(GroupingUnit.MILLIMETERS).dispersion).diameter
+        assertTrue(diameter.isFinite())
+        assertContains(diameter.groupingNumber(), "e+")
+        assertEquals(points, end.impacts.map { it.point })
+        assertSame(results, analysis.groupings(INCLUDE_MISSES))
+    }
+
+    @Test fun `numeric display distinguishes missing zero and tiny positive and negative lengths`() {
+        assertEquals("—", null.groupingNumber())
+        assertEquals("0", 0.0.groupingNumber())
+        assertEquals("0", (-0.0).groupingNumber())
+        assertEquals("0,125", 0.125.groupingNumber())
+        assertEquals("1,000e-12", 1e-12.groupingNumber())
+        assertEquals("-1,000e-12", (-1e-12).groupingNumber())
+        assertEquals("3,403e+38", Float.MAX_VALUE.toDouble().groupingNumber())
     }
 
     private fun opened(name: String, bytes: ByteArray): OpenedArchive {

@@ -1,10 +1,10 @@
 # ADR 003 — Proposition pour les groupements et la dispersion
 
-Statut proposé. Les comparaisons Desktop D2 présentent les statistiques de
-score. L’implémentation des mesures géométriques dépend d’une décision côté
-cœur partagé.
+Proposition initiale reprise par le
+[contrat du moteur partagé](https://github.com/LounaMaili/LMarchery/blob/78c08b629ec98b73706a859cc3707d4b808f40da/docs/adr/051-groupements-et-dispersion.md)
+et déclinée dans l’[ADR 005 Desktop](005-integration-groupements-d2d.md).
 
-## État du cœur épinglé
+## État du cœur lors de la proposition
 
 Audit des sources JVM `core:model`, `core:scoring` et `core:export` au commit
 `26e8f42d83ea5abe4476973f5613e8d7e401f191`. Le modèle fournit `NormalizedPoint`,
@@ -59,13 +59,10 @@ et la géométrie ne sert pas à réattribuer un score.
   vide reste visible avec ses valeurs absentes. Un indicateur global de tendance
   ou de régularité demanderait un contrat de pondération distinct.
 
-## Points à arbitrer avec le cœur partagé
+## Décisions retenues
 
-Valider le filtre par défaut des M, la politique des petits effectifs et la
-portée de la régularité. Pour le diamètre, qualifier une méthode exacte sur les
-volumes acceptés par l’archive. Une enveloppe convexe et le calcul du diamètre
-sur cette enveloppe sont des pistes pour éviter la comparaison quadratique de
-tous les impacts. Vérifier les distances sur des fixtures synthétiques,
-notamment les doublons, les points extrêmes, les M et les profils personnalisés.
-L’implémentation dans le cœur, la qualification des unités physiques et le
-changement éventuel de révision du sous-module feront l’objet d’un lot dédié.
+Le cœur partagé inclut les M actifs par défaut et fournit un filtre par
+décision finale. Il rend le centrage dès le premier impact et la dispersion
+à partir du deuxième. Le diamètre repose sur l’enveloppe convexe et le
+parcours des antipodes. La progression conserve les mesures descriptives de
+chaque volée. Le jalon D2d épingle ce contrat et utilise ses conversions.

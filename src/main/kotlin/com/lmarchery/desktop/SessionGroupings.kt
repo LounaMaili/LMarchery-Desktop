@@ -24,7 +24,7 @@ internal class ComparedGroupingSeries(val left: EndGroupingSeries, val right: En
 
     val status: EndStatus get() = left.status
 
-    val ends: List<ComparedGroupingEnd> by lazy {
+    val ends: List<ComparedGroupingEnd> = run {
         val a = left.ends.associateBy { it.endIndex }
         val b = right.ends.associateBy { it.endIndex }
         (a.keys + b.keys).sorted().map { index -> ComparedGroupingEnd(index, a[index], b[index]) }

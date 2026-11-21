@@ -199,6 +199,7 @@ private fun ArchiveScreen(primary: OpenedArchive, secondary: OpenedArchive?) {
     val tab = if (browsing == ArchiveSlot.B) b ?: a else a
     var mode by remember { mutableStateOf<ComparisonMode?>(null) }
     var returnMode by remember { mutableStateOf<ComparisonMode?>(null) }
+    var groupingDisplay by remember { mutableStateOf(GroupingDisplay()) }
     val same = tab.pairFromCurrent()
     val cross = a.crossChoice?.let { left -> b?.crossChoice?.let { right -> ArchiveComparison(left, right) } }
     val sameOption = ComparisonMode.SAME.takeIf { same != null }
@@ -283,6 +284,8 @@ private fun ArchiveScreen(primary: OpenedArchive, secondary: OpenedArchive?) {
         when {
             comparison != null -> ComparisonScreen(
                 comparison,
+                groupingDisplay = groupingDisplay,
+                changeGrouping = { groupingDisplay = it },
                 originLabel = { archive -> if (archive === a.archive) a.slot.label else ArchiveSlot.B.label },
                 switchMode = if (sameOption != null && crossOption != null) {
                     { enter(if (mode == ComparisonMode.SAME) ComparisonMode.CROSS else ComparisonMode.SAME) }
@@ -305,13 +308,20 @@ private fun ArchiveScreen(primary: OpenedArchive, secondary: OpenedArchive?) {
                 },
             )
             selected == null -> MessagePanel("Aucune séance", "Cette sauvegarde est valide et ne contient aucune séance.")
-            else -> key(selected, tab.openedEnd) { SessionScreen(selected, tab.openedEnd) }
+            else -> key(selected, tab.openedEnd) {
+                SessionScreen(selected, tab.openedEnd, groupingDisplay) { groupingDisplay = it }
+            }
         }
     }
 }
 
 @Composable
-private fun SessionScreen(session: ArchiveSession, initialEnd: String?) {
+private fun SessionScreen(
+    session: ArchiveSession,
+    initialEnd: String?,
+    groupingDisplay: GroupingDisplay,
+    changeGrouping: (GroupingDisplay) -> Unit,
+) {
     val source = session.source
     val catalog = session.archive.catalog
     val result by produceState<Result<SessionAnalysis>?>(null, session) {
@@ -319,14 +329,20 @@ private fun SessionScreen(session: ArchiveSession, initialEnd: String?) {
     }
     val analysis = result?.getOrNull()
     val issue = result?.exceptionOrNull()
+    val groupings by produceState<SessionGroupings?>(null, analysis, groupingDisplay.missPolicy) {
+        val ready = analysis ?: return@produceState
+        value = withContext(Dispatchers.Default) { ready.groupings(groupingDisplay.missPolicy) }
+    }
+    val activeDisplay = groupingDisplay.copy(missPolicy = groupings?.missPolicy ?: groupingDisplay.missPolicy)
+    val updatingPolicy = activeDisplay.missPolicy != groupingDisplay.missPolicy
     var expandedEnd by remember { mutableStateOf(initialEnd) }
     val list = rememberLazyListState()
     var requestedEnd by remember { mutableStateOf(initialEnd) }
     LaunchedEffect(requestedEnd, analysis) {
         val id = requestedEnd ?: return@LaunchedEffect
         val current = analysis ?: return@LaunchedEffect
-        // Header, configuration, summary, progression, optional group heading/cards, end heading.
-        val firstEndIndex = 5 + if (current.heterogeneous) 1 + current.summary.groups.size else 0
+        // Header, configuration, summary, score and grouping progression, optional group heading/cards, end heading.
+        val firstEndIndex = 6 + if (current.heterogeneous) 1 + current.summary.groups.size else 0
         val index = current.ends.indexOfFirst { it.end.uuid == id }
         if (index >= 0) list.animateScrollToItem(firstEndIndex + index)
         requestedEnd = null
@@ -358,6 +374,14 @@ private fun SessionScreen(session: ArchiveSession, initialEnd: String?) {
                             requestedEnd = id
                         }
                     }
+                    if (analysis.ends.isNotEmpty()) {
+                        item {
+                            GroupingProgressPanel(groupings, activeDisplay, changeGrouping, updatingPolicy) { id ->
+                                expandedEnd = id
+                                requestedEnd = id
+                            }
+                        }
+                    }
                     if (analysis.heterogeneous) {
                         item { Text("Résultats par configuration exacte", style = MaterialTheme.typography.titleMedium) }
                         items(analysis.summary.groups) { group ->
@@ -385,7 +409,9 @@ private fun SessionScreen(session: ArchiveSession, initialEnd: String?) {
                         }
                         if (expandedEnd == end.end.uuid) {
                             item(key = "details/" + end.end.uuid) { EndDetails(end) }
-                            item(key = "inspection/" + end.end.uuid) { EndInspection(end) }
+                            item(key = "inspection/" + end.end.uuid) {
+                                EndInspection(end, groupings?.byEnd?.get(end.end.uuid), activeDisplay, changeGrouping, updatingPolicy)
+                            }
                         }
                     }
                 }
@@ -593,7 +619,7 @@ private fun SessionStatus.label(): String = when (this) {
     SessionStatus.IN_PROGRESS -> "En cours"
     SessionStatus.COMPLETED -> "Terminée"
 }
-private fun EndStatus.label(): String = if (this == EndStatus.VALIDATED) "Validée" else "Provisoire"
+internal fun EndStatus.label(): String = if (this == EndStatus.VALIDATED) "Validée" else "Provisoire"
 private fun EndConfigurationOrigin?.label(): String = when (this) {
     null -> "Configuration de la séance historique"
     EndConfigurationOrigin.Initial -> "Configuration initiale"

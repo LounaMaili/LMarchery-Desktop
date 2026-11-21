@@ -177,3 +177,25 @@ Générer les archives synthétiques avec `./gradlew writeDemoArchive`. Ouvrir
 5. Vérifier les empreintes avant et après l’essai. Les tests JVM couvrent aussi
    les associations entre formats V1 à V4 et les fichiers de même nom. Les
    essais physiques et la recette interactive Windows/MSI restent séparés.
+
+## Recette D2d
+
+Utiliser les mêmes archives synthétiques qu’en D2c et relever leurs empreintes
+avant et après la consultation.
+
+1. Dans la séance mixte A, ouvrir la volée classique #1. Vérifier le losange,
+   le décalage et le cercle facultatif. Sélectionner les impacts sur le blason,
+   puis contrôler la trace et la décision finale de la flèche #2 dans le détail.
+2. Vérifier trois impacts retenus et un M inclus. Activer le filtre M. Vérifier
+   deux impacts retenus et un M exclu, puis lire le diamètre de 5 cm ou 50 mm.
+   Les scores et les impacts affichés pour inspection restent consultables.
+3. La volée poulies #2 conserve sa flèche annulée en historique et un seul
+   impact retenu. Vérifier le centrage disponible et « — » pour la dispersion.
+   Pour #3, vérifier un effectif nul et « — » pour toutes les mesures.
+4. Sur la séance personnalisée, choisir le statut provisoire pour retrouver
+   la volée vide #72. Dans les volées validées, parcourir le rayon moyen et le
+   diamètre. Pour #1 sans M, les deux impacts coïncidents donnent un diamètre nul.
+5. En comparaison, vérifier le filtre et l’unité communs et ouvrir chaque carte
+   de la volée #1 depuis sa séance d’origine. Vérifier le retour à la paire.
+   Répéter dans une archive puis entre A et B, où les UUID de la volée #1 sont
+   identiques et les valeurs diffèrent.

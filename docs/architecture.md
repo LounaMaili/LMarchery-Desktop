@@ -1,6 +1,6 @@
 # Architecture initiale — LMarchery Desktop
 
-**Statut D1 / D2c.** Le lecteur Desktop présente les blasons, les traces, la progression et la comparaison de deux séances, dans une archive ou entre deux archives. Les phases Photo et Live restent à l’étude.
+**Statut D1 / D2d.** Le lecteur Desktop présente les blasons, les traces, la progression et la comparaison de deux séances, dans une archive ou entre deux archives. Les vues de groupement consomment le moteur JVM partagé. Les phases Photo et Live restent à l’étude.
 
 ## Objectif produit
 
@@ -30,8 +30,10 @@ volée d’origine. Voir [ADR 002](adr/002-comparaison-seances-d2b.md).
 `ArchiveWorkspace.kt` conserve deux instantanés acceptés et rattache chaque
 séance à son archive. Voir [ADR 004](adr/004-comparaison-archives-d2c.md) pour
 l’identité des séances et les effets d’une erreur de chargement.
-Les groupements et la dispersion font l’objet d’une
-[proposition pour le cœur partagé](adr/003-proposition-groupements-dispersion.md).
+`SessionGroupings.kt` indexe les séries du moteur pour une séance dans
+son archive. `GroupingPanels.kt` affiche les mesures, les effectifs et les
+progressions sur une échelle commune en comparaison. Voir
+[ADR 005](adr/005-integration-groupements-d2d.md).
 
 ## Cœur partagé et reproductibilité
 
@@ -62,7 +64,7 @@ D1 présente score, volées et flèches actives par statut, moyennes par flèche
 - En FREE, la capacité correspond au maximum des flèches actives présentes dans la portée. Pour FIXED, ce maximum est affiché séparément.
 - Le pourcentage correspond aux flèches actives des volées validées. Le nombre de volées prévues est un attribut affiché, distinct de ce dénominateur.
 - Une séance hétérogène sépare ses configurations exactes. Les sommes globales sont descriptives. Les maximums et pourcentages sont contextualisés par groupe.
-- La progression D2 réutilise les `SessionSource`, `EndReading` et le graphe accepté par configuration exacte. La comparaison s’appuie sur ces mêmes résultats par configuration. Les mesures de groupement restent à valider côté cœur.
+- La progression D2 réutilise les `SessionSource`, `EndReading` et le graphe accepté par configuration exacte. La comparaison s’appuie sur ces mêmes résultats par configuration. Pour les groupements, les `EndScoringContext` de `SessionAnalysis.summary.ends` alimentent le moteur dans une série par configuration exacte et statut.
 
 ## Photos et données associées
 

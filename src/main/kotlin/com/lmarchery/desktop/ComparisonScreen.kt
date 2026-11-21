@@ -22,6 +22,7 @@ import com.lmarchery.core.model.session.ArrowCountMode
 import com.lmarchery.core.model.session.EndConfiguration
 import com.lmarchery.core.model.session.EndConfigurationField
 import com.lmarchery.core.model.session.EndStatus
+import com.lmarchery.core.scoring.grouping.GroupingMissPolicy
 import com.lmarchery.core.scoring.mixed.ConfiguredEndScore
 import com.lmarchery.core.scoring.mixed.MixedScoringException
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +35,8 @@ private val track = Color(0xffe0e7e1)
 @Composable
 internal fun ComparisonScreen(
     pair: ArchiveComparison,
+    groupingDisplay: GroupingDisplay,
+    changeGrouping: (GroupingDisplay) -> Unit,
     originLabel: (OpenedArchive) -> String,
     switchMode: (() -> Unit)?,
     select: (ComparisonSeat, ArchiveSession) -> Unit,
@@ -49,6 +52,21 @@ internal fun ComparisonScreen(
             }
         }
     }
+    val scoreResults = comparison?.getOrNull()
+    val groupings by key(pair) {
+        produceState<Pair<GroupingMissPolicy, Map<EndConfiguration, List<ComparedGroupingSeries>>>?>(null, scoreResults, groupingDisplay.missPolicy) {
+            val groups = scoreResults?.groups ?: return@produceState
+            if (groups.isEmpty()) return@produceState
+            val policy = groupingDisplay.missPolicy
+            value = withContext(Dispatchers.Default) {
+                val a = pair.left.analysis().getOrThrow().groupings(policy)
+                val b = pair.right.analysis().getOrThrow().groupings(policy)
+                policy to groups.associate { it.configuration to compareGroupings(a, b, it.configuration) }
+            }
+        }
+    }
+    val activeDisplay = groupingDisplay.copy(missPolicy = groupings?.first ?: groupingDisplay.missPolicy)
+    val updatingPolicy = activeDisplay.missPolicy != groupingDisplay.missPolicy
     val showParent = !pair.sameArchive && pair.left.archive.filename == pair.right.archive.filename
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -82,7 +100,8 @@ internal fun ComparisonScreen(
                         result == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                         result.isFailure -> Text("Comparaison indisponible · ${result.exceptionOrNull()?.message}",
                             color = MaterialTheme.colorScheme.error)
-                        else -> ComparisonResults(result.getOrThrow(), openSession)
+                        else -> ComparisonResults(result.getOrThrow(), groupings?.second, activeDisplay, changeGrouping,
+                            updatingPolicy, openSession)
                     }
                 }
             }
@@ -149,7 +168,14 @@ private fun ComparisonSessionCard(
 }
 
 @Composable
-internal fun ComparisonResults(comparison: SessionComparison, openSession: (ComparisonSeat, endId: String?) -> Unit) {
+private fun ComparisonResults(
+    comparison: SessionComparison,
+    groupings: Map<EndConfiguration, List<ComparedGroupingSeries>>?,
+    display: GroupingDisplay,
+    changeDisplay: (GroupingDisplay) -> Unit,
+    updatingPolicy: Boolean,
+    openSession: (ComparisonSeat, endId: String?) -> Unit,
+) {
     var groupIndex by remember(comparison) { mutableStateOf(0) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         comparison.repeatedUuid?.let { relation ->
@@ -180,7 +206,12 @@ internal fun ComparisonResults(comparison: SessionComparison, openSession: (Comp
                 }
             }
             val group = comparison.groups[groupIndex]
-            key(group.configuration) { CompareGroup(group, openSession) }
+            key(group.configuration) {
+                CompareGroup(group, openSession)
+                GroupingComparisonPanel(groupings?.get(group.configuration), display, changeDisplay, updatingPolicy) { seat, id ->
+                    openSession(seat, id)
+                }
+            }
         }
         ConfigurationsOutsideComparison("Séance A", comparison.leftOnly, comparison.groups.isEmpty())
         ConfigurationsOutsideComparison("Séance B", comparison.rightOnly, comparison.groups.isEmpty())
