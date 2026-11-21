@@ -105,3 +105,16 @@ Le filtre M concerne les groupements. Les cartes indiquent les mesures absentes
 par « — ». **Provenance et recoupements** signale les identifiants communs,
 les contenus divergents et les cas indéterminés lorsque deux archives sont
 analysées. Voir [ADR 006](docs/adr/006-explorateur-statistique-d2e.md).
+
+### Statistiques globales et heatmap
+
+Après **Analyser**, ouvrir **Statistiques globales et carte**. Choisir la
+configuration et le statut. Le panneau distingue les mesures du nuage global
+et les moyennes par volée, avec les effectifs de chacun. **Progression par
+volée** permet de retrouver les cartes et d’ouvrir leurs volées.
+
+Choisir les impacts, les cellules ou les deux. La carte propose des grilles de
+8 à 64 cellules par axe et trois métriques : comptage, pourcentage par archive
+et densité par rayon de blason carré. Pour deux portées compatibles, la même
+légende s’applique aux deux cartes. Les répartitions directionnelles indiquent
+aussi les impacts hors blason. Voir [ADR 007](docs/adr/007-statistiques-globales-heatmaps-d2f.md).

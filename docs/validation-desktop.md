@@ -220,3 +220,30 @@ Générer les deux archives synthétiques de D2c et relever leurs empreintes.
 5. Contrôler les empreintes des deux fichiers après la recette. Les tests JVM
    vérifient également les quatre versions, les recoupements identiques et les
    cas où les formats laissent l’identité indéterminée.
+
+## Recette D2f
+
+Utiliser les deux archives synthétiques de D2c et relever leurs empreintes.
+
+1. Cocher la première volée de la séance mixte A et celle de la séance au
+   même UUID B. Analyser puis ouvrir **Statistiques globales et carte**.
+   Vérifier les deux provenances, le recoupement divergent et la portée
+   classique validée. A a trois impacts retenus, dont un hors blason. B
+   en a deux, tous dans le blason.
+2. Basculer entre impacts, heatmap et superposition. Vérifier la légende
+   commune, la palette et la lecture d’une cellule, y compris au clavier.
+   Une cellule avec un impact représente environ 33,33 % dans A et 50 %
+   dans B. Vérifier les grilles 8, 16, 32 et 64 et la note sur la densité
+   des cellules de bord.
+3. Vérifier les répartitions par axe et secteur, les totaux intérieur et
+   extérieur, les unités et les deux blocs de mesures. Revenir à la
+   sélection pour exclure les M, puis analyser. A passe à deux impacts
+   retenus, tous à l’intérieur. Sélectionner plusieurs volées compatibles
+   pour distinguer diamètre global et moyenne des diamètres.
+4. Vérifier une portée avec une seule archive, puis une volée sans impact.
+   À 810 × 520, les cartes A et B d’une portée commune se parcourent
+   verticalement. Revenir à la progression et ouvrir la volée d’origine
+   de chaque archive.
+5. Vérifier les empreintes après consultation. Distinguer le rendu Compose
+   automatisé, la recette Fedora et la CI Linux/Windows. La recette
+   interactive Windows et le paquet MSI restent différés.

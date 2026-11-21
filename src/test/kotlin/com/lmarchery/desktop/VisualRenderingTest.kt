@@ -9,11 +9,14 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.lmarchery.core.export.ArchiveV4JsonCodec
 import com.lmarchery.core.model.target.TargetZone
 import com.lmarchery.core.scoring.fixtures.ClassicTargetFixtures
 import com.lmarchery.core.scoring.grouping.GroupingMissPolicy.INCLUDE_MISSES
+import com.lmarchery.core.scoring.grouping.GroupingUnit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -225,6 +228,67 @@ class VisualRenderingTest {
             assertSame(end, opened)
             assertContentEquals(bytes, Files.readAllBytes(path))
         } finally { scene.close() }
+    }
+
+    @Test fun `heatmap renders shared cells and recorded positions with separate modes`(@TempDir temporary: Path): Unit = runBlocking {
+        val bytes = ArchiveV4JsonCodec().encode(recipeArchive())
+        val archive = assertIs<OpenArchiveResult.Opened>(
+            ArchiveReader().open(Files.write(temporary.resolve("heatmap.json"), bytes)),
+        ).archive
+        val catalog = ExplorerCatalog(archive, null)
+        val session = catalog.sessions.single { it.entry.header.title.contains("mixte") }
+        val query = ExplorerQuery(ExplorerFilters(), mapOf(session to ExplorerEndSelection.Individual(
+            setOf(session.ends.first().end.uuid))), INCLUDE_MISSES)
+        val result = exploreStatistics(catalog, query)
+        val series = result.series.single()
+        val group = series.archives.getValue(ArchiveSlot.A)
+        val spatial = result.spatialGrids(8).getValue(series.scope).getValue(ArchiveSlot.A)
+        val field = HeatmapField(spatial, HeatmapMetric.COUNT)
+        var mode by mutableStateOf(HeatmapMode.CELLS)
+        var palette by mutableStateOf(HeatmapPalette.BLUE)
+        val scene = ImageComposeScene(400, 460, Density(1f), coroutineContext = coroutineContext) {
+            DesktopTheme {
+                Column {
+                    HeatmapPlot(series.scope.configuration.targetType, group.points, field, mode, 1.0,
+                        palette, 1.2f, Modifier.size(400.dp))
+                }
+            }
+        }
+        try {
+            val cells = render(scene, "heatmap-cellules")
+            assertEquals(0xff112e56.toInt(), cells.getRGB(220, 220))
+            val outside = cells.getRGB(383, 200)
+            mode = HeatmapMode.BOTH
+            val combined = render(scene, "heatmap-impacts-cellules")
+            assertEquals(cells.getRGB(220, 220), combined.getRGB(220, 220))
+            assertEquals(0xff152832.toInt(), combined.getRGB(242, 200))
+            assertNotEquals(outside, combined.getRGB(383, 200))
+            mode = HeatmapMode.IMPACTS
+            val actual = render(scene, "heatmap-impacts")
+            assertNotEquals(cells.getRGB(220, 220), actual.getRGB(220, 220))
+            assertEquals(combined.getRGB(383, 200), actual.getRGB(383, 200))
+            mode = HeatmapMode.CELLS
+            palette = HeatmapPalette.VIOLET
+            val violet = render(scene, "heatmap-palette-violette")
+            assertEquals(0xff36134b.toInt(), violet.getRGB(220, 220))
+            for (choice in HeatmapPalette.entries) {
+                assertTrue(choice.stops.zipWithNext().all { (lighter, darker) -> lighter.luminance() > darker.luminance() })
+            }
+            assertContentEquals(bytes, Files.readAllBytes(archive.path))
+        } finally { scene.close() }
+
+        val stats = ImageComposeScene(460, 1060, Density(1f), coroutineContext = coroutineContext) {
+            DesktopTheme {
+                Panel {
+                    GlobalGroupingDetails(group.grouping, GroupingUnit.CENTIMETERS)
+                    DirectionalDetails(spatial)
+                }
+            }
+        }
+        try {
+            val image = render(stats, "heatmap-statistiques-globales")
+            assertTrue((16..440).any { x -> (65..340).any { y -> image.getRGB(x, y) == 0xff132b2e.toInt() } })
+        } finally { stats.close() }
     }
 
     private var frameNanos = 0L

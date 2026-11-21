@@ -1,6 +1,6 @@
 # Architecture initiale — LMarchery Desktop
 
-**Statut D1 / D2e.** Le lecteur Desktop présente les blasons, les traces, la progression, les comparaisons et les sélections historiques. Les vues de groupement consomment le moteur JVM partagé. Les phases Photo et Live restent à l’étude.
+**Statut D1 / D2f.** Le lecteur Desktop présente les blasons, les traces, la progression, les comparaisons et les sélections historiques. Les vues de groupement consomment le moteur JVM partagé. Les phases Photo et Live restent à l’étude.
 
 ## Objectif produit
 
@@ -39,6 +39,13 @@ progressions sur une échelle commune en comparaison. Voir
 provenance et des agrégats du cœur. `ExplorerScreen.kt` conserve séparément
 les critères en préparation et le dernier résultat. Voir
 [ADR 006](adr/006-explorateur-statistique-d2e.md).
+
+`ExplorerGlobalResults.kt` affiche les mesures du nuage et les moyennes par
+volée, par archive, configuration et statut. `ExplorerHeatmap.kt` dessine
+les cellules du moteur sur le blason exact et partage l’échelle de la
+métrique entre les archives compatibles. Les calculs sont déclenchés sur
+demande, en dehors du fil d’affichage. Voir
+[ADR 007](adr/007-statistiques-globales-heatmaps-d2f.md).
 
 ## Cœur partagé et reproductibilité
 
