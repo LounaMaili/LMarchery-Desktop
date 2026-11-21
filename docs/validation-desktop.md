@@ -95,3 +95,38 @@ Sur la sauvegarde de démonstration :
 
 Les tests hors écran vérifient la projection/rendu et le clic. Les essais manuels
 du paquet Windows, du sélecteur et de l'accessibilité système restent distincts.
+
+### Recette Fedora avec volume et historique
+
+Créer les distributions et les deux archives synthétiques, puis ouvrir le paquet
+avec la seconde archive ou la choisir depuis le sélecteur de fichiers.
+
+```sh
+./gradlew test createDistributable writeDemoArchive
+build/compose/binaries/main/app/LMarcheryDesktop/bin/LMarcheryDesktop build/demo/d2-recette.lmarchery.json
+```
+
+- **Séance mixte.** La première configuration affiche 19/30 (63,3 %), avec un
+  10, un 9 et un M. Dans la volée classique, la flèche #2 présente le 8
+  géométrique, le 9 final et le déplacement depuis `(0.4, 0)`. La seconde
+  configuration présente 90,0 % pour la volée #2 et `—` pour #3. Dans la
+  volée #2, afficher et masquer l’annulation puis sélectionner sa preuve. La
+  croix disparaît avec le filtre et le score actif reste de 9 points.
+- **Profil personnalisé.** Dans la première volée de la séance de 72 volées,
+  vérifier le rayon intérieur de 0,6 (vert) et le bord de rayon 1 (bleu). Les
+  flèches #1 et #2 se superposent à `(0.2, -0.2)` et les clics successifs les
+  alternent. La flèche #2 conserve deux repositionnements, le score final 42
+  de la décision manuelle invalidée et le score géométrique précédent de 3.
+  Élargir la vue pour révéler le M à `(1.65, -0.1)`.
+- **Navigation et fenêtre.** Dans la progression des 72 volées, tester
+  **Suivantes**, **Précédentes**, **Fin** et **Début**. Ouvrir #72 depuis la
+  progression et relever l’état provisoire sans flèche. Tester à la taille
+  habituelle et au minimum de fenêtre (810 × 520). Vérifier que les cercles
+  restent concentriques et que l’inspection reste accessible par défilement.
+- **Lecture seule.** Comparer les empreintes SHA-256 des deux fichiers avant
+  et après la recette. Conserver les archives et captures hors de Git.
+
+Cette recette porte sur la vraie fenêtre Fedora et le paquet local. Les tests de
+rendu Compose hors écran couvrent aussi les positions et couleurs, ainsi que la
+navigation à la dernière volée. La recette Windows/MSI et les essais sur matériel
+physique se qualifient séparément.

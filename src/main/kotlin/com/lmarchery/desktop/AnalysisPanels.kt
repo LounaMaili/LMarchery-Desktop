@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -29,6 +30,7 @@ import com.lmarchery.core.model.session.EndStatus
 import com.lmarchery.core.model.target.TargetType
 import com.lmarchery.core.model.target.TargetZone
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 private val plotInk = Color(0xff183e4b)
 private val cancelledInk = Color(0xffae3245)
@@ -181,6 +183,7 @@ internal fun ProgressPanel(analysis: SessionAnalysis, selectEnd: (String) -> Uni
     val group = analysis.summary.groups[groupIndex]
     val ends = remember(analysis, groupIndex) { analysis.ends.filter { it.configuration == group.configuration } }
     val frequencies = remember(ends) { validatedScoreDistribution(ends) }
+    val endStrip = key(group.configuration) { rememberLazyListState() }
     Panel {
         Text("Progression des volées", style = MaterialTheme.typography.titleMedium)
         if (analysis.heterogeneous) {
@@ -197,7 +200,7 @@ internal fun ProgressPanel(analysis: SessionAnalysis, selectEnd: (String) -> Uni
             style = MaterialTheme.typography.bodySmall)
         Text("Vert : validée · Ocre : provisoire · Sélectionnez une volée pour consulter son blason.",
             style = MaterialTheme.typography.bodySmall)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        LazyRow(state = endStrip, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             items(ends, key = { it.end.uuid }) { row ->
                 val percentage = row.totals.percentageOfRecordedArrows
                 val validated = row.end.status == EndStatus.VALIDATED
@@ -215,6 +218,22 @@ internal fun ProgressPanel(analysis: SessionAnalysis, selectEnd: (String) -> Uni
                         Text(if (validated) "Validée" else "Provisoire", style = MaterialTheme.typography.labelSmall)
                     }
                 }
+            }
+        }
+        if (endStrip.canScrollForward || endStrip.canScrollBackward) {
+            val scope = rememberCoroutineScope()
+            fun scrollTo(index: Int) {
+                scope.launch { endStrip.scrollToItem(index.coerceIn(0, ends.lastIndex)) }
+            }
+            fun page(direction: Int) {
+                val step = (endStrip.layoutInfo.visibleItemsInfo.size - 1).coerceAtLeast(1)
+                scrollTo(endStrip.firstVisibleItemIndex + direction * step)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(enabled = endStrip.canScrollBackward, onClick = { scrollTo(0) }) { Text("Début") }
+                TextButton(enabled = endStrip.canScrollBackward, onClick = { page(-1) }) { Text("Précédentes") }
+                TextButton(enabled = endStrip.canScrollForward, onClick = { page(1) }) { Text("Suivantes") }
+                TextButton(enabled = endStrip.canScrollForward, onClick = { scrollTo(ends.lastIndex) }) { Text("Fin") }
             }
         }
         Text("— : aucune flèche active ; les volées vides ne deviennent pas un score à 0 %.",

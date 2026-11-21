@@ -17,6 +17,7 @@ import com.lmarchery.core.model.session.EndConfiguration
 import com.lmarchery.core.model.session.NextEndConfigurationChoice
 import com.lmarchery.core.model.session.ScoringMode
 import com.lmarchery.core.model.target.TargetType
+import com.lmarchery.core.model.target.TargetZone
 import com.lmarchery.core.model.time.SessionDateTime
 import com.lmarchery.core.scoring.archive.*
 import com.lmarchery.core.scoring.archive.v3.convertArchiveV1ToConfiguredContent
@@ -80,6 +81,60 @@ internal fun syntheticV4(): DomainArchiveV4 {
     return (reconstructArchiveV4(snapshot) as ArchiveV4Reconstruction.Accepted).archive
 }
 
+/** Companion dataset for extended desktop recipe, independent of existing golden expectations. */
+internal fun recipeArchive(): DomainArchiveV4 {
+    val demo = syntheticV4()
+    val classic = demo.sessions.first().initialConfiguration
+    val custom = classic.targetType.copy(
+        uuid = id(200), name = "Blason de recette · 42 cm", diameterCm = 42, isBuiltIn = false,
+        maxScore = 42, minScore = 3, innerTenRadiusNormalized = 0f, xRingEnabled = false,
+        zones = listOf(TargetZone(42, 0f, .6f, "vert recette", "#00AA68"),
+            TargetZone(3, .6f, 1f, "bleu recette", "#3949AB")),
+    )
+    val customConfiguration = classic.copy(targetType = custom, regulatoryEdition = null,
+        arrowCountMode = ArrowCountMode.FREE, arrowCountPerEnd = null)
+    val day = at(86_400)
+    fun newSession(uuid: String, title: String, configuration: EndConfiguration) = ConfiguredSession.create(
+        uuid, ConfiguredSessionMetadata(SessionDateTime.fromInstant(day, ZoneId.of("Europe/Paris")), title),
+        configuration, day,
+    ).start(day)
+    var long = newSession(id(201), "Recette · profil personnalisé et 72 volées", customConfiguration)
+    for (index in 1..72) {
+        val endUuid = id(1000 + index)
+        val time = day.plusSeconds(index.toLong() * 10)
+        long = long.createNextEnd(endUuid, time)
+        if (index == 72) continue
+        val first = scoreArrowImpact(id(2000 + index), 1, custom, NormalizedPoint(.2f, -.2f),
+            customConfiguration.scoringMode, createdAt = time)
+        long = long.withImpact(endUuid, first)
+        if (index == 1) {
+            val traced = scoreArrowImpact(id(2200), 2, custom, NormalizedPoint(.8f, .1f),
+                customConfiguration.scoringMode, createdAt = time)
+                .withFinalScore(custom, ScoreDecisionRequest.ExceptionalCorrection(BoundaryValue(42),
+                    "Premier jugement synthétique", time.plusSeconds(1)), time.plusSeconds(1))
+                .reposition(NormalizedPoint(.4f, -.1f), time.plusSeconds(2), "Premier déplacement")
+                .reposition(first.point, time.plusSeconds(3), "Deuxième déplacement")
+            val miss = scoreArrowImpact(id(2201), 3, custom, NormalizedPoint(1.65f, -.1f),
+                customConfiguration.scoringMode, createdAt = time.plusSeconds(4))
+            long = long.withImpact(endUuid, traced).withImpact(endUuid, miss)
+        }
+        long = long.validateEnd(endUuid, time.plusSeconds(5))
+    }
+    var reference = newSession(id(202), "Recette · comparaison classique à 18 m", classic)
+    for (index in 1..3) {
+        val endUuid = id(3000 + index)
+        val time = day.plusSeconds(index.toLong() * 10)
+        reference = reference.createNextEnd(endUuid, time)
+        if (index == 3) continue
+        reference = reference.withImpact(endUuid, scoreArrowImpact(id(3100 + index), 1, classic.targetType,
+            NormalizedPoint(if (index == 1) .04f else .25f, 0f), classic.scoringMode, createdAt = time))
+        reference = reference.validateEnd(endUuid, time.plusSeconds(1))
+    }
+    val snapshot = snapshotArchiveV4(demo.profiles + TargetProfileSnapshot(custom, null),
+        demo.sessions + listOf(long, reference), demo.bows, demo.arrowSets)
+    return (reconstructArchiveV4(snapshot) as ArchiveV4Reconstruction.Accepted).archive
+}
+
 internal fun largeHistoricalArchive(): ByteArray {
     val classic = ClassicTargetFixtures.classic40
     val target = classic.copy(uuid = id(92), isBuiltIn = false, maxScore = Int.MAX_VALUE,
@@ -102,7 +157,9 @@ private fun configuration(target: TargetType, distance: Int, indoor: Boolean, ar
 )
 
 fun main(args: Array<String>) {
-    val file = Path.of(args.single())
+    val file = Path.of(args[0])
     Files.createDirectories(file.parent)
-    Files.write(file, ArchiveV4JsonCodec().encode(syntheticV4()))
+    val codec = ArchiveV4JsonCodec()
+    Files.write(file, codec.encode(syntheticV4()))
+    args.getOrNull(1)?.let { Files.write(Path.of(it), codec.encode(recipeArchive())) }
 }

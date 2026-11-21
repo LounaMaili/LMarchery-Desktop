@@ -54,10 +54,12 @@ compose.desktop {
 }
 
 tasks.register<JavaExec>("writeDemoArchive") {
-    description = "Génère une archive V4 synthétique pour la recette graphique D1."
+    description = "Génère les archives V4 synthétiques pour les recettes graphiques."
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass = "com.lmarchery.desktop.DemoArchiveKt"
-    args(layout.buildDirectory.file("demo/d1-synthetique.lmarchery.json").get().asFile.absolutePath)
+    args(listOf("d1-synthetique", "d2-recette").map {
+        layout.buildDirectory.file("demo/$it.lmarchery.json").get().asFile.absolutePath
+    })
 }
 
 // Resolve both CI platforms when refreshing verification metadata on either host.

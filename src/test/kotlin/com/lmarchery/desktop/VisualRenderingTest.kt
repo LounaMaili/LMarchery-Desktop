@@ -97,6 +97,22 @@ class VisualRenderingTest {
         } finally { scene.close() }
     }
 
+    @Test fun `long progression reaches the last end using its mouse navigation`(): Unit = runBlocking {
+        val session = recipeArchive().sessions.single { it.ends.size == 72 }
+        val analysis = analyzeSession(SessionSource.Configured(session))
+        var selected: String? = null
+        val scene = ImageComposeScene(900, 650, Density(1f), coroutineContext = coroutineContext) {
+            DesktopTheme { ProgressPanel(analysis) { selected = it } }
+        }
+        try {
+            render(scene, "progression-longue")
+            tap(scene, 308f, 374f)
+            render(scene, "progression-longue-fin")
+            tap(scene, 835f, 280f)
+            assertEquals(session.ends.last().uuid, selected)
+        } finally { scene.close() }
+    }
+
     private var frameNanos = 0L
 
     private fun frame(scene: ImageComposeScene): org.jetbrains.skia.Image {
