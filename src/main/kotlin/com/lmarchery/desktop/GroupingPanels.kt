@@ -97,12 +97,13 @@ internal fun GroupingProgressPanel(
             return@Panel
         }
         val series = groupings.series[selected]
+        val labels = remember(groupings) { configurationLabels(groupings.series.map { it.configuration }) }
         if (groupings.series.size > 1) {
             GroupingChoice("Série", groupings.series.indices.toList(), selected, {
                 val choice = groupings.series[it]
-                "${choice.configuration.shortLabel()} · ${choice.status.label()}"
+                "${labels.getValue(choice.configuration)} · ${choice.status.label()}"
             }) { selected = it }
-        } else Text("${series.configuration.shortLabel()} · ${series.status.label()}")
+        } else Text("${labels.getValue(series.configuration)} · ${series.status.label()}")
         Text(series.configuration.editionLabel(), style = MaterialTheme.typography.bodySmall)
         GroupingChoice("Mesure", GroupingMeasure.entries, measure, { it.label }) { measure = it }
         val maximum = measureMaximum(series, null, measure)

@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.lmarchery.core.model.session.EndConfiguration
 import com.lmarchery.core.scoring.grouping.GroupingMissPolicy
 import com.lmarchery.core.scoring.grouping.GroupingUnit
 import com.lmarchery.core.scoring.grouping.SelectionGrouping
@@ -24,22 +25,76 @@ import kotlinx.coroutines.withContext
 internal const val DEFAULT_HEATMAP_RESOLUTION = 16
 private val heatmapResolutions = listOf(8, DEFAULT_HEATMAP_RESOLUTION, 32, 64)
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ExplorerGlobalResults(applied: AppliedExploration, state: ExplorerViewState) {
+internal fun ExplorerGlobalResults(
+    applied: AppliedExploration,
+    state: ExplorerViewState,
+    labels: Map<EndConfiguration, String>,
+) {
     val result = applied.result
     val series = result.series.getOrNull(state.seriesIndex) ?: return
+    val list = rememberLazyListState()
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(state = list, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(end = 14.dp, bottom = 12.dp)) {
+            item {
+                Panel {
+                    ExplorerSeriesChoice(result, series, state, labels)
+                    if (series.archives.size == 1 && result.byArchive.size > 1) {
+                        Text("Une seule archive fournit des volées avec cette configuration et ce statut.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            when (state.resultPage) {
+                ExplorerResultPage.STATISTICS -> {
+                    item {
+                        Panel {
+                            Text("Statistiques globales", style = MaterialTheme.typography.titleMedium)
+                            Text(if (applied.query.missPolicy == GroupingMissPolicy.INCLUDE_MISSES) "M actifs inclus" else "M actifs exclus")
+                            GroupingChoice("Unités", GroupingUnit.entries, state.display.unit, { it.label }) {
+                                state.display = state.display.copy(unit = it)
+                            }
+                        }
+                    }
+                    val distributions = applied.spatialByResolution.getValue(DEFAULT_HEATMAP_RESOLUTION).getValue(series.scope)
+                    series.archives.forEach { (slot, archive) ->
+                        item(key = "grouping/$slot") {
+                            Panel {
+                                Text(series.byArchive.getValue(slot).first().origin.session.provenance(),
+                                    style = MaterialTheme.typography.titleSmall)
+                                GlobalGroupingDetails(archive.grouping, state.display.unit)
+                            }
+                        }
+                        item(key = "directions/$slot") {
+                            Panel {
+                                Text(series.byArchive.getValue(slot).first().origin.session.provenance(),
+                                    style = MaterialTheme.typography.titleSmall)
+                                DirectionalDetails(distributions.getValue(slot))
+                            }
+                        }
+                    }
+                }
+                ExplorerResultPage.HEATMAP -> item { ExplorerHeatmaps(applied, series, state) }
+                ExplorerResultPage.ZONES -> explorerZoneItems(series)
+                ExplorerResultPage.ENDS -> Unit
+            }
+        }
+        VerticalScrollbar(rememberScrollbarAdapter(list), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ExplorerHeatmaps(applied: AppliedExploration, series: ExplorerSeries, state: ExplorerViewState) {
     val resolution = state.heatmapResolution
     val distributions = applied.spatialByResolution.getValue(resolution).getValue(series.scope)
     val metric = state.heatmapMetric
     val fields = remember(distributions, metric) { distributions.mapValues { (_, spatial) -> HeatmapField(spatial, metric) } }
     val maximum = fields.values.maxOf { it.maximum }
     val scope = rememberCoroutineScope()
-    val list = rememberLazyListState()
     var pendingResolution by remember { mutableStateOf<Int?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
-    var wideView by remember { mutableStateOf(false) }
-    val unit = state.display.unit
     val mode = state.heatmapMode
 
     fun chooseResolution(value: Int) {
@@ -50,7 +105,7 @@ internal fun ExplorerGlobalResults(applied: AppliedExploration, state: ExplorerV
             problem = null
             scope.launch {
                 try {
-                    val computed = withContext(Dispatchers.Default) { result.spatialGrids(value) }
+                    val computed = withContext(Dispatchers.Default) { applied.result.spatialGrids(value) }
                     applied.spatialByResolution[value] = computed
                     state.heatmapResolution = value
                 } catch (error: MixedScoringException) {
@@ -62,93 +117,43 @@ internal fun ExplorerGlobalResults(applied: AppliedExploration, state: ExplorerV
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(
-            state = list, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(end = 14.dp, bottom = 12.dp),
-        ) {
-            item {
-                Panel {
-                    Text("Statistiques globales", style = MaterialTheme.typography.titleMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { state.showingGlobal = false }) { Text("Progression par volée") }
-                        TextButton(onClick = { state.showingResults = false }) { Text("Modifier la sélection") }
-                    }
-                    if (result.series.size > 1) {
-                        GroupingChoice("Configuration et statut", result.series.indices.toList(), state.seriesIndex,
-                            { result.series[it].scope.label() }) { state.seriesIndex = it }
-                    } else Text(series.scope.label())
-                    Text(series.scope.configuration.editionLabel(), style = MaterialTheme.typography.bodySmall)
-                    Text(if (applied.query.missPolicy == GroupingMissPolicy.INCLUDE_MISSES) "M actifs inclus" else "M actifs exclus")
-                    if (fields.size == 1 && result.byArchive.size > 1) {
-                        Text("Une seule archive fournit des volées avec cette configuration et ce statut.",
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                    GroupingChoice("Unités", GroupingUnit.entries, unit, { it.label }) {
-                        state.display = state.display.copy(unit = it)
-                    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Panel {
+            Text("Répartition sur le blason", style = MaterialTheme.typography.titleMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GroupingChoice("Affichage", HeatmapMode.entries, mode, { it.label }) { state.heatmapMode = it }
+                if (mode.showImpacts) {
+                    FilterChip(selected = state.heatmapWideView, onClick = { state.heatmapWideView = !state.heatmapWideView },
+                        label = { Text("Champ élargi") })
                 }
             }
-            result.overlap?.let { overlap -> item { ExplorerOverlapPanel(overlap) } }
-            item {
-                Panel {
-                    Text("Répartition sur le blason", style = MaterialTheme.typography.titleMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GroupingChoice("Affichage", HeatmapMode.entries, mode, { it.label }) { state.heatmapMode = it }
-                        if (mode.showImpacts) {
-                            FilterChip(selected = wideView, onClick = { wideView = !wideView },
-                                label = { Text("Champ élargi") })
-                        }
-                    }
-                    if (mode.showCells) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            GroupingChoice("Grille", heatmapResolutions, resolution, { "$it × $it" },
-                                enabled = pendingResolution == null, choose = ::chooseResolution)
-                            GroupingChoice("Métrique", HeatmapMetric.entries, metric, { it.label }) { state.heatmapMetric = it }
-                            GroupingChoice("Palette", HeatmapPalette.entries, state.heatmapPalette, { it.label }) { state.heatmapPalette = it }
-                        }
-                        pendingResolution?.let {
-                            Text("Calcul de la grille $it × $it", style = MaterialTheme.typography.bodySmall)
-                            LinearProgressIndicator(Modifier.fillMaxWidth())
-                        }
-                        problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        HeatmapLegend(metric, maximum, state.heatmapPalette, resolution, fields.size == 2)
-                        Text("Pourcentages sur tous les impacts retenus, hors blason compris.",
-                            style = MaterialTheme.typography.bodySmall)
-                        Text("La densité utilise l’aire rectangulaire entière de chaque cellule, y compris au bord.",
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                    Text("x vers la droite · y vers le bas · r = rayon du blason",
-                        style = MaterialTheme.typography.bodySmall)
+            if (mode.showCells) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GroupingChoice("Grille", heatmapResolutions, resolution, { "$it × $it" },
+                        enabled = pendingResolution == null, choose = ::chooseResolution)
+                    GroupingChoice("Métrique", HeatmapMetric.entries, metric, { it.label }) { state.heatmapMetric = it }
+                    GroupingChoice("Palette", HeatmapPalette.entries, state.heatmapPalette, { it.label }) { state.heatmapPalette = it }
                 }
-            }
-            item {
-                HeatmapComparison(series, fields, mode, maximum, state.heatmapPalette, if (wideView && mode.showImpacts) 2f else 1.2f)
-            }
-            series.archives.forEach { (slot, archive) ->
-                item(key = "grouping/$slot") {
-                    Panel {
-                        Text(series.byArchive.getValue(slot).first().origin.session.provenance(),
-                            style = MaterialTheme.typography.titleSmall)
-                        GlobalGroupingDetails(archive.grouping, unit)
-                    }
+                pendingResolution?.let {
+                    Text("Calcul de la grille $it × $it", style = MaterialTheme.typography.bodySmall)
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
-                item(key = "directions/$slot") {
-                    Panel {
-                        Text(series.byArchive.getValue(slot).first().origin.session.provenance(),
-                            style = MaterialTheme.typography.titleSmall)
-                        DirectionalDetails(distributions.getValue(slot))
-                    }
-                }
+                problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                HeatmapLegend(metric, maximum, state.heatmapPalette, resolution, fields.size == 2)
+                Text("Pourcentages sur tous les impacts retenus, hors blason compris.", style = MaterialTheme.typography.bodySmall)
+                Text("La densité utilise l’aire rectangulaire entière de chaque cellule, y compris au bord.",
+                    style = MaterialTheme.typography.bodySmall)
             }
-            explorerZoneItems(series)
+            Text("x vers la droite · y vers le bas · r = rayon du blason", style = MaterialTheme.typography.bodySmall)
         }
-        VerticalScrollbar(rememberScrollbarAdapter(list), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+        HeatmapComparison(applied, series, fields, mode, maximum, state.heatmapPalette,
+            if (state.heatmapWideView && mode.showImpacts) 2f else 1.2f)
     }
 }
 
 @Composable
-private fun HeatmapComparison(
+internal fun HeatmapComparison(
+    applied: AppliedExploration,
     series: ExplorerSeries,
     fields: Map<ArchiveSlot, HeatmapField>,
     mode: HeatmapMode,
@@ -160,12 +165,12 @@ private fun HeatmapComparison(
         if (fields.size == 2 && maxWidth >= 700.dp) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 fields.forEach { (slot, field) ->
-                    Box(Modifier.weight(1f)) { ArchiveHeatmap(series, slot, field, mode, maximum, palette, extent) }
+                    Box(Modifier.weight(1f)) { ArchiveHeatmap(applied, series, slot, field, mode, maximum, palette, extent) }
                 }
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                fields.forEach { (slot, field) -> ArchiveHeatmap(series, slot, field, mode, maximum, palette, extent) }
+                fields.forEach { (slot, field) -> ArchiveHeatmap(applied, series, slot, field, mode, maximum, palette, extent) }
             }
         }
     }
@@ -173,6 +178,7 @@ private fun HeatmapComparison(
 
 @Composable
 private fun ArchiveHeatmap(
+    applied: AppliedExploration,
     series: ExplorerSeries,
     slot: ArchiveSlot,
     field: HeatmapField,
@@ -183,6 +189,7 @@ private fun ArchiveHeatmap(
 ) {
     val spatial = field.spatial
     val points = series.archives.getValue(slot).points
+    val selection = HeatmapSelectionKey(series.scope, slot, field.grid.columns)
     Panel {
         Text(series.byArchive.getValue(slot).first().origin.session.provenance(), style = MaterialTheme.typography.titleSmall)
         Text("${spatial.counts.retainedImpactCount} impact(s) retenu(s) · ${spatial.insideFace.count} dans le blason · " +
@@ -193,7 +200,9 @@ private fun ArchiveHeatmap(
             Text("Moins de 10 impacts dans le blason · carte peu représentative.", style = MaterialTheme.typography.bodySmall)
         }
         HeatmapPlot(series.scope.configuration.targetType, points, field, mode, maximum, palette, extent,
-            Modifier.align(Alignment.CenterHorizontally).widthIn(max = 350.dp).fillMaxWidth().aspectRatio(1f))
+            cellIndex = applied.heatmapCells[selection], selectCell = { cell ->
+                if (cell == null) applied.heatmapCells.remove(selection) else applied.heatmapCells[selection] = cell
+            }, modifier = Modifier.align(Alignment.CenterHorizontally).widthIn(max = 350.dp).fillMaxWidth().aspectRatio(1f))
         if (mode.showImpacts) {
             val outsideFrame = remember(spatial, extent) {
                 spatial.outsideImpacts.count { kotlin.math.abs(it.point.x) > extent || kotlin.math.abs(it.point.y) > extent }

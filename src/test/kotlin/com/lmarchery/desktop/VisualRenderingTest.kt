@@ -14,8 +14,19 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asComposeCanvas
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.PlatformContext
+import androidx.compose.ui.platform.PlatformRootForTest
+import androidx.compose.ui.scene.CanvasLayersComposeScene
+import androidx.compose.ui.scene.ComposeSceneContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.lmarchery.core.export.ArchiveV4JsonCodec
 import com.lmarchery.core.model.target.TargetZone
@@ -26,6 +37,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
+import org.jetbrains.skia.Surface
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayInputStream
 import java.nio.file.Files
@@ -252,11 +264,12 @@ class VisualRenderingTest {
         val field = HeatmapField(spatial, HeatmapMetric.COUNT)
         var mode by mutableStateOf(HeatmapMode.CELLS)
         var palette by mutableStateOf(HeatmapPalette.BLUE)
+        var cellIndex by mutableStateOf<HeatmapCellIndex?>(null)
         val scene = ImageComposeScene(400, 460, Density(1f), coroutineContext = coroutineContext) {
             DesktopTheme {
                 Column {
                     HeatmapPlot(series.scope.configuration.targetType, group.points, field, mode, 1.0,
-                        palette, 1.2f, Modifier.size(400.dp))
+                        palette, 1.2f, cellIndex, { cellIndex = it }, Modifier.size(400.dp))
                 }
             }
         }
@@ -337,6 +350,133 @@ class VisualRenderingTest {
             val bSpan = span(0xff285e96.toInt())
             assertTrue(bSpan > 40 && kotlin.math.abs(aSpan - 2 * bSpan) < 10, "barres A=$aSpan B=$bSpan")
         } finally { scene.close() }
+    }
+
+    @OptIn(InternalComposeUiApi::class)
+    @Test fun `result tabs select each section directly at minimum width`(@TempDir temporary: Path): Unit = runBlocking {
+        val (archive, catalog, applied) = combinedExploration(temporary)
+        val state = ExplorerViewState().apply {
+            this.catalog = catalog
+            this.applied = applied
+            showingResults = true
+        }
+        val roots = mutableSetOf<PlatformRootForTest>()
+        val context = object : ComposeSceneContext {
+            override val platformContext = object : PlatformContext by PlatformContext.Empty {
+                override val rootForTestListener = object : PlatformContext.RootForTestListener {
+                    override fun onRootForTestCreated(root: PlatformRootForTest) { roots.add(root) }
+                    override fun onRootForTestDisposed(root: PlatformRootForTest) { roots.remove(root) }
+                }
+            }
+        }
+        val size = IntSize(510, 490)
+        val scene = CanvasLayersComposeScene(density = Density(1f), size = size,
+            coroutineContext = coroutineContext, composeSceneContext = context)
+        fun tab(page: ExplorerResultPage) = roots.flatMap { it.semanticsOwner.getAllSemanticsNodes(true) }.single { node ->
+            node.config.getOrNull(SemanticsProperties.Role) == Role.Tab &&
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == page.label } == true
+        }
+        try {
+            scene.setContent { DesktopTheme { ExplorerScreen(archive, null, state) { _, _ -> } } }
+            Surface.makeRasterN32Premul(size.width, size.height).use { surface ->
+                fun recompose() {
+                    frameNanos += 200_000_000L
+                    scene.render(surface.canvas.asComposeCanvas(), frameNanos)
+                }
+                recompose()
+                for (page in listOf(ExplorerResultPage.ZONES, ExplorerResultPage.HEATMAP,
+                    ExplorerResultPage.STATISTICS, ExplorerResultPage.ENDS)) {
+                    val target = tab(page)
+                    assertTrue(target.boundsInRoot.width > 0f && target.boundsInRoot.height > 0f)
+                    assertTrue(target.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke() == true)
+                    recompose()
+                    assertEquals(page, state.resultPage)
+                    assertEquals(true, tab(page).config.getOrNull(SemanticsProperties.Selected))
+                    assertSame(applied, state.applied)
+                }
+            }
+        } finally { scene.close() }
+    }
+
+    @Test fun `heatmaps restore distinct cells after resizing and isolate grids and series`(
+        @TempDir temporary: Path,
+    ): Unit = runBlocking {
+        val (_, _, applied) = combinedExploration(temporary)
+        val shared = applied.result.series.first { it.archives.size == 2 }
+        val other = applied.result.series.first { it.scope.configuration != shared.scope.configuration }
+        val grids = mapOf(16 to applied.spatialByResolution.getValue(16), 8 to applied.result.spatialGrids(8))
+        val fields = grids.mapValues { (_, groups) ->
+            groups.mapValues { (_, distributions) -> distributions.mapValues { HeatmapField(it.value, HeatmapMetric.COUNT) } }
+        }
+        val cells = applied.heatmapCells
+        val a = HeatmapSelectionKey(shared.scope, ArchiveSlot.A, 16)
+        val b = a.copy(slot = ArchiveSlot.B)
+        var width by mutableStateOf(760.dp)
+        var resolution by mutableStateOf(16)
+        var series by mutableStateOf(shared)
+        var analysis by mutableStateOf(applied)
+        val scene = ImageComposeScene(780, 970, Density(1f), coroutineContext = coroutineContext) {
+            DesktopTheme {
+                Box(Modifier.width(width)) {
+                    val current = fields.getValue(resolution).getValue(series.scope)
+                    HeatmapComparison(analysis, series, current, HeatmapMode.CELLS,
+                        current.values.maxOf { it.maximum }, HeatmapPalette.BLUE, 1.2f)
+                }
+            }
+        }
+        fun changedRows(image: java.awt.image.BufferedImage, reference: java.awt.image.BufferedImage, rows: IntRange) =
+            rows.any { y -> (0 until image.width).any { x -> image.getRGB(x, y) != reference.getRGB(x, y) } }
+        try {
+            frame(scene).close()
+            tap(scene, 182f, 235f)
+            tap(scene, 592f, 266f)
+            val selected = cells.toMap()
+            assertEquals(setOf(a, b), selected.keys)
+            assertNotEquals(selected[a], selected[b])
+
+            width = 480.dp
+            val stacked = render(scene, "heatmaps-cellules-empilees")
+            cells.clear()
+            val stackedWithoutSelection = render(scene, "heatmaps-empilees-sans-cellule")
+            assertTrue(changedRows(stacked, stackedWithoutSelection, 100..390), "cellule de A")
+            assertTrue(changedRows(stacked, stackedWithoutSelection, 520..850), "cellule de B")
+            cells.putAll(selected)
+            width = 760.dp
+            val sideBySide = render(scene, "heatmaps-cellules-cote-a-cote")
+            assertEquals(selected, cells.toMap())
+
+            resolution = 8
+            val grid8 = render(scene, "heatmaps-autre-resolution")
+            cells.clear()
+            assertFalse(changedRows(grid8, render(scene, "heatmaps-autre-resolution-sans-cellule"), 90..390))
+            cells.putAll(selected)
+            resolution = 16
+            series = other
+            val otherSeries = render(scene, "heatmap-autre-configuration")
+            cells.clear()
+            assertFalse(changedRows(otherSeries, render(scene, "heatmap-autre-configuration-sans-cellule"), 90..390))
+            cells.putAll(selected)
+            series = shared
+            analysis = AppliedExploration(applied.query, applied.result, grids.getValue(16))
+            val newResult = render(scene, "heatmaps-nouvelle-analyse")
+            assertTrue(changedRows(sideBySide, newResult, 100..390))
+        } finally { scene.close() }
+    }
+
+    private fun combinedExploration(directory: Path): Triple<OpenedArchive, ExplorerCatalog, AppliedExploration> {
+        val recipe = recipeArchive()
+        val codec = ArchiveV4JsonCodec()
+        fun open(name: String, bytes: ByteArray) = assertIs<OpenArchiveResult.Opened>(
+            ArchiveReader().open(Files.write(directory.resolve(name), bytes))).archive
+        val a = open("a.json", codec.encode(recipe))
+        val b = open("b.json", codec.encode(crossArchive(recipe)))
+        val catalog = ExplorerCatalog(a, b)
+        val picks = catalog.sessions.filter {
+            it.entry.header.title.contains("mixte") || it.entry.header.title.contains("autre contenu")
+        }.associateWith { ExplorerEndSelection.WholeSession }
+        val query = ExplorerQuery(ExplorerFilters(), picks, INCLUDE_MISSES)
+        val result = exploreStatistics(catalog, query)
+        return Triple(a, catalog, AppliedExploration(query, result, result.spatialGrids(DEFAULT_HEATMAP_RESOLUTION)))
     }
 
     private var frameNanos = 0L
