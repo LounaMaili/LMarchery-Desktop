@@ -351,10 +351,18 @@ class VisualRenderingTest {
             DesktopTheme { ExplorerScreen(archive, null, state) { _, _ -> } }
         }
         try {
-            frame(scene).close()
+            val initial = render(scene, "onglets-taille-minimum")
+            // The first tab's indicator anchors the row even when the title wraps on the host font.
+            val indicatorColor = 0xff17634f.toInt()
+            val indicatorY = (0 until initial.height / 2).first { y ->
+                (0 until initial.width).count { x -> initial.getRGB(x, y) == indicatorColor } > initial.width / 8
+            }
+            val indicator = (0 until initial.width).filter { x -> initial.getRGB(x, indicatorY) == indicatorColor }
+            val firstCenter = (indicator.first() + indicator.last()) / 2f
+            val tabWidth = indicator.last() - indicator.first() + 1
             for (page in listOf(ExplorerResultPage.ZONES, ExplorerResultPage.HEATMAP,
                 ExplorerResultPage.STATISTICS, ExplorerResultPage.ENDS)) {
-                tap(scene, 24f + (page.ordinal + 0.5f) * (510f - 48f) / 4f, 94f)
+                tap(scene, firstCenter + page.ordinal * tabWidth, indicatorY - 20f)
                 render(scene, "onglet-${page.name.lowercase()}")
                 assertEquals(page, state.resultPage)
                 assertSame(applied, state.applied)
