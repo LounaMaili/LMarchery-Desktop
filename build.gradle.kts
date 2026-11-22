@@ -6,7 +6,7 @@ plugins {
     id("org.jetbrains.compose") version "1.7.3"
 }
 
-version = "0.1.0"
+version = "0.2.0"
 kotlin.jvmToolchain(21)
 
 val coreRevision = file("gradle/lmarchery-core.ref").readText().trim()
@@ -54,10 +54,12 @@ compose.desktop {
 }
 
 tasks.register<JavaExec>("writeDemoArchive") {
-    description = "Génère une archive V4 synthétique pour la recette graphique D1."
+    description = "Génère les archives V4 synthétiques pour les recettes graphiques."
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass = "com.lmarchery.desktop.DemoArchiveKt"
-    args(layout.buildDirectory.file("demo/d1-synthetique.lmarchery.json").get().asFile.absolutePath)
+    args(listOf("d1-synthetique", "d2-recette").map {
+        layout.buildDirectory.file("demo/$it.lmarchery.json").get().asFile.absolutePath
+    })
 }
 
 // Resolve both CI platforms when refreshing verification metadata on either host.
@@ -84,4 +86,10 @@ tasks.register("resolveDesktopDependencies") {
             project.configurations.filter { it.isCanBeResolved }.forEach { it.resolve() }
         }
     }
+}
+
+// Offscreen Compose tests isolate their native extraction and require no desktop session.
+tasks.test {
+    systemProperty("java.awt.headless", "true")
+    systemProperty("skiko.data.path", layout.buildDirectory.dir("test-skiko").get().asFile.absolutePath)
 }

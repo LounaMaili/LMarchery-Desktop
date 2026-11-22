@@ -9,7 +9,7 @@ Utiliser un JDK 21 **complet**. Exemple Linux, depuis un checkout Desktop propre
 ```sh
 export JAVA_HOME=/chemin/vers/jdk-21
 export GRADLE_USER_HOME=/tmp/lmarchery-desktop-gradle
-git submodule update --init
+git -c core.autocrlf=false -c core.eol=lf submodule update --init
 ./gradlew --no-daemon --dependency-verification=strict test createDistributable
 ```
 
@@ -23,7 +23,9 @@ ou l'installation MSI : ces essais restent manuels.
 Le dépôt Desktop est privé. Le sous-module LMarchery est public à la date de cette
 consolidation ; son URL HTTPS est lisible anonymement, sans clé SSH ni PAT.
 `GITHUB_TOKEN` sert au checkout Desktop, avec `contents: read` et sans persistance.
-Aucun secret supplémentaire n'est requis. Si le cœur devient privé, son accès CI
+Le checkout force LF pour les fixtures JSON du cœur, même sur Windows : elles
+sont des contrats octet par octet. Le pipeline conserve ces tests sans les adapter
+aux fins de ligne de la machine. Aucun secret supplémentaire n'est requis. Si le cœur devient privé, son accès CI
 devra être explicitement provisionné ; ne pas incorporer de jeton dans une URL.
 Le build ne dépend d'aucun dépôt Maven privé. La lecture d'archives fonctionne
 hors ligne ; le premier téléchargement des dépendances nécessite le réseau.
@@ -73,3 +75,58 @@ Recette graphique : générer `./gradlew writeDemoArchive`, ouvrir la sauvegarde
 synthétique, parcourir V1 à V4, vérifier erreurs et fermeture/réouverture. Les droits
 de redistribution du cœur sans licence et les notices du paquet restent à
 clarifier avant une distribution publique (voir [architecture](architecture.md)).
+
+## Recette du premier lot D2
+
+`./gradlew test` exécute aussi les tests de projection, sélection, histogramme et
+rendu Compose hors écran. Les natives de test sont extraites sous `build/test-skiko`
+et les images synthétiques sont générées sous `build/reports/visual` (non versionnées).
+
+Sur la sauvegarde de démonstration :
+
+1. Vérifier la progression par configuration ; la volée vide a « — », pas 0 %.
+2. Ouvrir la première volée et sélectionner la flèche #2 : position `(0.25, 0)`,
+   trace depuis `(0.4, 0)`, score calculé 8 et décision finale 9.
+3. Dans la seconde volée, afficher puis masquer la flèche annulée ; son score 10
+   reste exclu du score actif 9 et sa preuve reste consultable.
+4. Sélectionner les impacts superposés par clics successifs ou dans la liste.
+5. Vérifier la lisibilité au minimum de fenêtre, le défilement horizontal des
+   flèches/volées, le clavier et les profils personnalisés sans couleurs connues.
+
+Les tests hors écran vérifient la projection/rendu et le clic. Les essais manuels
+du paquet Windows, du sélecteur et de l'accessibilité système restent distincts.
+
+### Recette Fedora avec volume et historique
+
+Créer les distributions et les deux archives synthétiques, puis ouvrir le paquet
+avec la seconde archive ou la choisir depuis le sélecteur de fichiers.
+
+```sh
+./gradlew test createDistributable writeDemoArchive
+build/compose/binaries/main/app/LMarcheryDesktop/bin/LMarcheryDesktop build/demo/d2-recette.lmarchery.json
+```
+
+- **Séance mixte.** La première configuration affiche 19/30 (63,3 %), avec un
+  10, un 9 et un M. Dans la volée classique, la flèche #2 présente le 8
+  géométrique, le 9 final et le déplacement depuis `(0.4, 0)`. La seconde
+  configuration présente 90,0 % pour la volée #2 et `—` pour #3. Dans la
+  volée #2, afficher et masquer l’annulation puis sélectionner sa preuve. La
+  croix disparaît avec le filtre et le score actif reste de 9 points.
+- **Profil personnalisé.** Dans la première volée de la séance de 72 volées,
+  vérifier le rayon intérieur de 0,6 (vert) et le bord de rayon 1 (bleu). Les
+  flèches #1 et #2 se superposent à `(0.2, -0.2)` et les clics successifs les
+  alternent. La flèche #2 conserve deux repositionnements, le score final 42
+  de la décision manuelle invalidée et le score géométrique précédent de 3.
+  Élargir la vue pour révéler le M à `(1.65, -0.1)`.
+- **Navigation et fenêtre.** Dans la progression des 72 volées, tester
+  **Suivantes**, **Précédentes**, **Fin** et **Début**. Ouvrir #72 depuis la
+  progression et relever l’état provisoire sans flèche. Tester à la taille
+  habituelle et au minimum de fenêtre (810 × 520). Vérifier que les cercles
+  restent concentriques et que l’inspection reste accessible par défilement.
+- **Lecture seule.** Comparer les empreintes SHA-256 des deux fichiers avant
+  et après la recette. Conserver les archives et captures hors de Git.
+
+Cette recette porte sur la vraie fenêtre Fedora et le paquet local. Les tests de
+rendu Compose hors écran couvrent aussi les positions et couleurs, ainsi que la
+navigation à la dernière volée. La recette Windows/MSI et les essais sur matériel
+physique se qualifient séparément.

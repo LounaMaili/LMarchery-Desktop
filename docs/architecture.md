@@ -1,6 +1,6 @@
 # Architecture initiale — LMarchery Desktop
 
-**Statut D1.** Lecteur et statistiques de séance disponibles sur Fedora. Les phases Photo et Live restent à l’étude.
+**Statut D1 / premier lot D2.** Lecteur et statistiques de séance disponibles sur Fedora ; blasons, traces et progression intégrés au Desktop. Les phases Photo et Live restent à l’étude.
 
 ## Objectif produit
 
@@ -12,6 +12,16 @@ Application Linux et Windows dédiée à la consultation, l'analyse et à terme 
 - `ArchiveReader.kt` limite la lecture à 16 Mio, ouvre les fichiers ordinaires en lecture seule et appelle `ArchiveDocumentDecoder`. Celui-ci sélectionne le codec strict publié et vérifie tout le graphe avant de le présenter. Un fichier vide ou invalide produit un diagnostic avec le code et le chemin du codec. Un document valide sans séance produit une liste vide.
 - `SessionAnalysis.kt` prépare la présentation à partir des agrégats métier immuables. Il conserve les objets d’origine, y compris les profils complets, les dates civiles, les décisions et les traces. Les codes et chemins techniques restent disponibles dans les diagnostics.
 - La sélection et l’archive sont conservées en mémoire. L’application n’a besoin ni de base de données ni de réseau pour consulter une sauvegarde. Le sélecteur ouvre un fichier à la demande de l’utilisateur.
+
+## Vues D2
+
+`VisualAnalysis.kt` isole la projection et la sélection des impacts ainsi que la
+répartition des décisions finales validées. `AnalysisPanels.kt` dessine le profil
+exact, rend les annulations/repositionnements consultables et affiche la progression
+par configuration. Les totaux et pourcentages proviennent toujours du cœur partagé.
+Les tests de rendu Compose s'exécutent hors écran, sans ajout de bibliothèque.
+Voir [ADR 001](adr/001-vues-analyse-d2.md) pour le cadrage, les dénominateurs et les
+limites de l'historique.
 
 ## Cœur partagé et reproductibilité
 
@@ -42,7 +52,7 @@ D1 présente score, volées et flèches actives par statut, moyennes par flèche
 - En FREE, la capacité correspond au maximum des flèches actives présentes dans la portée. Pour FIXED, ce maximum est affiché séparément.
 - Le pourcentage correspond aux flèches actives des volées validées. Le nombre de volées prévues est un attribut affiché, distinct de ce dénominateur.
 - Une séance hétérogène sépare ses configurations exactes. Les sommes globales sont descriptives. Les maximums et pourcentages sont contextualisés par groupe.
-- Les graphes chronologiques et les groupements pourront réutiliser les `SessionSource`, `EndReading` et le graphe accepté. Les comparaisons devront d’abord préciser les conditions de compatibilité et la portée des dénominateurs.
+- La progression D2 réutilise les `SessionSource`, `EndReading` et le graphe accepté par configuration exacte. Les comparaisons entre séances et les mesures de groupement restent à définir et valider.
 
 ## Photos et données associées
 

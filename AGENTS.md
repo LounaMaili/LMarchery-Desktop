@@ -14,16 +14,16 @@
 
 ## Publication GitHub par défaut
 
-Après chaque lot de développement exploitable et validé localement, publier par défaut, sauf consigne contraire applicable au lot. Aucune autorisation de push supplémentaire n’est requise.
+Codex Desktop effectue les modifications locales, les tests, les commits et la publication. ChatGPT Web examine les branches, le code, les PR, les ADR et les résultats CI directement depuis GitHub. Publier régulièrement les incréments exploitables pour permettre cette revue au fil du travail.
 
-1. Travailler sur une branche dédiée ou dans un worktree isolé.
-2. Exécuter les tests et contrôles adaptés au changement et relever leurs résultats.
-3. Examiner les fichiers destinés à GitHub. Exclure les secrets, sauvegardes utilisateur, médias privés, APK et preuves sensibles ou non nettoyées. Écarter les prototypes dangereux de la publication.
-4. Créer des commits cohérents et pousser la branche sur GitHub.
-5. Ouvrir une PR en brouillon vers la base appropriée ou mettre à jour la PR existante.
-6. Vérifier la cible et le diff de la PR, puis consulter les contrôles CI du SHA publié. Annoncer un succès CI seulement après l’exécution effective sur GitHub.
-7. Fournir le lien de la PR, le SHA exact et les résultats des validations locales et GitHub.
+1. Travailler sur une branche dédiée ou dans un worktree isolé. Préserver les branches parentes et les autres worktrees. Vérifier l’état du worktree et préserver toute modification locale existante.
+2. Exécuter les tests et contrôles adaptés au changement et relever leurs résultats avant de publier.
+3. Examiner les fichiers et résultats destinés à GitHub. Exclure les secrets, archives utilisateur, médias privés, APK, preuves sensibles ou non nettoyées et résultats de tests contenant des données personnelles. Écarter les prototypes dangereux de la publication.
+4. Créer un commit et le pousser sur GitHub dès qu’un incrément cohérent, exploitable et suffisamment validé localement est prêt, même si le jalon D2 ou un autre chantier plus large reste en cours. Cette règle couvre aussi la documentation, les ADR, les tests et les changements d’architecture. Procéder sans demande supplémentaire de publication, sauf consigne contraire applicable au lot.
+5. Mettre à jour la PR en brouillon du développement si elle existe déjà. Sinon, ouvrir une PR en brouillon vers la branche de base appropriée. Vérifier la cible et le diff de la PR.
+6. Décrire la portée validée et signaler clairement tout lot incomplet dans la PR. Indiquer ce qui fonctionne, les limites, les fonctionnalités inachevées et les vérifications manquantes. Ne jamais présenter un lot incomplet comme validé dans son ensemble.
+7. Après publication, consulter les contrôles de la CI GitHub pour le SHA publié. Fournir systématiquement le lien de la PR, la branche publiée, le SHA exact, les validations locales exécutées et le résultat CI réellement observé. Distinguer les tests JVM, les builds, les rendus automatisés, les recettes graphiques interactives et les essais sur matériel physique, en précisant les plateformes Linux ou Windows effectivement utilisées. Signaler les contrôles non exécutés ou encore en cours. N’annoncer un succès CI qu’après un run GitHub réussi sur le SHA concerné.
 
-Un lot incomplet peut être publié en brouillon si la description précise ce qui fonctionne, ce qui reste à faire et les vérifications non effectuées.
+Une fusion ou un push forcé exige une instruction explicite. Ne jamais activer l’auto-merge ni modifier les protections des branches dans le cadre de cette publication. Toute intervention dans le dépôt Android exige une instruction explicite et distincte et s’effectue dans son propre dépôt.
 
-Ne fusionner que sur autorisation explicite. Ne jamais activer l’auto-merge ni modifier les protections des branches. Si la publication est bloquée, conserver le travail local et expliquer le blocage.
+Si la publication est impossible, conserver les travaux localement et indiquer précisément l’action bloquée et sa cause.

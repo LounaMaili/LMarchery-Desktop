@@ -1,0 +1,262 @@
+package com.lmarchery.desktop
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.lmarchery.core.model.session.ArrowImpact
+import com.lmarchery.core.model.session.EndStatus
+import com.lmarchery.core.model.target.TargetType
+import com.lmarchery.core.model.target.TargetZone
+import java.util.Locale
+import kotlinx.coroutines.launch
+
+private val plotInk = Color(0xff183e4b)
+private val cancelledInk = Color(0xffae3245)
+private val traceInk = Color(0xff6251a8)
+private val validatedInk = Color(0xff17634f)
+private val provisionalInk = Color(0xffa9681a)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun EndInspection(row: EndReading) {
+    var selectedId by remember(row.end.uuid) { mutableStateOf(row.end.impacts.firstOrNull()?.uuid) }
+    var showCancelled by remember(row.end.uuid) { mutableStateOf(true) }
+    var showTraces by remember(row.end.uuid) { mutableStateOf(true) }
+    var wideView by remember(row.end.uuid) { mutableStateOf(false) }
+    val cancellations = remember(row.end) { row.end.cancellations.associateBy { it.impactUuid } }
+    val visible = remember(row.end, showCancelled) {
+        row.end.impacts.filter { showCancelled || it.uuid !in cancellations }.sortedBy { it.index }
+    }
+    val selected = visible.find { it.uuid == selectedId } ?: visible.firstOrNull()
+    val extent = if (wideView) 2f else 1.2f
+    val outside = visible.count { kotlin.math.abs(it.point.x) > extent || kotlin.math.abs(it.point.y) > extent }
+    Panel {
+        Text("Blason et impacts", style = MaterialTheme.typography.titleMedium)
+        Text("${row.configuration.targetType.name} · ${row.configuration.targetType.diameterCm} cm")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(showCancelled, { showCancelled = it })
+                Text("Annulés (${cancellations.size})")
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(showTraces, { showTraces = it })
+                Text("Traces de la flèche sélectionnée")
+            }
+        }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            TargetPlot(row.configuration.targetType, visible, cancellations.keys, selected?.uuid, showTraces, extent,
+                Modifier.widthIn(max = 420.dp).fillMaxWidth().aspectRatio(1f)) { selectedId = it }
+        }
+        Text("Point numéroté : position actuelle · Croix rouge : annulé · Pointillé violet : repositionnement",
+            style = MaterialTheme.typography.bodySmall)
+        Text("Centre (0, 0) · bord de rayon 1 · x vers la droite, y vers le bas",
+            style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = { wideView = !wideView }) {
+            Text(if (wideView) "Recentrer sur le blason" else "Élargir la vue (rayon 2)")
+        }
+        if (outside > 0) Text("$outside impact(s) hors cadre : coordonnées consultables ci-dessous.",
+            color = MaterialTheme.colorScheme.error)
+        if (visible.isEmpty()) Text("Aucun impact à afficher avec ce filtre.")
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(visible, key = { it.uuid }) { impact ->
+                FilterChip(selected = impact.uuid == selected?.uuid, onClick = { selectedId = impact.uuid },
+                    label = { Text("#${impact.index} · ${impact.scoreLabel()}" +
+                        if (impact.uuid in cancellations) " · annulée" else "") })
+            }
+        }
+        if (showTraces && selected?.repositions?.any { change ->
+            listOf(change.previousPoint, change.newPoint).any { kotlin.math.abs(it.x) > extent || kotlin.math.abs(it.y) > extent }
+        } == true) Text("Certaines traces sortent du cadre ; leurs coordonnées restent consultables dans l’historique.",
+            style = MaterialTheme.typography.bodySmall)
+        selected?.let { ImpactRow(it, cancellations[it.uuid]) }
+    }
+}
+
+@Composable
+internal fun TargetPlot(
+    target: TargetType,
+    impacts: List<ArrowImpact>,
+    cancelled: Set<String>,
+    selectedId: String?,
+    showTraces: Boolean,
+    extent: Float,
+    modifier: Modifier = Modifier,
+    select: (String) -> Unit = {},
+) {
+    val measurer = rememberTextMeasurer()
+    Canvas(modifier.background(Color(0xfff1f3ee), RoundedCornerShape(8.dp))
+        .semantics { contentDescription = "Blason ${target.name}, ${impacts.size} impacts. Sélection également disponible dans la liste des flèches." }
+        .pointerInput(impacts, selectedId, extent) {
+            detectTapGestures { at ->
+                if (size.width > 0 && size.height > 0) {
+                    TargetViewport(size.width.toFloat(), size.height.toFloat(), extent)
+                        .pick(impacts, PlotPoint(at.x, at.y), 16.dp.toPx(), selectedId)?.let(select)
+                }
+            }
+        }) {
+        if (size.width <= 0 || size.height <= 0) return@Canvas
+        val viewport = TargetViewport(size.width, size.height, extent)
+        val center = Offset(viewport.center.x, viewport.center.y)
+        for (zone in target.zones.sortedByDescending { it.outerRadiusNormalized }) {
+            drawCircle(zone.displayColor(), viewport.radius * zone.outerRadiusNormalized, center)
+            drawCircle(Color(0xff444444), viewport.radius * zone.outerRadiusNormalized, center,
+                style = Stroke(1.dp.toPx()))
+        }
+        if (target.xRingEnabled) {
+            drawCircle(Color.DarkGray, target.innerTenRadiusNormalized * viewport.radius, center,
+                style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
+        }
+        val selected = impacts.find { it.uuid == selectedId }
+        if (showTraces && selected != null) {
+            selected.repositions.forEach { change ->
+                // Out-of-frame coordinates stay in the textual evidence, never projected onto the edge.
+                val from = viewport.project(change.previousPoint)
+                val to = viewport.project(change.newPoint)
+                if (from != null && to != null) {
+                    drawLine(traceInk, Offset(from.x, from.y), Offset(to.x, to.y), 2.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())))
+                }
+                if (from != null) drawCircle(traceInk, 6.dp.toPx(), Offset(from.x, from.y), style = Stroke(2.dp.toPx()))
+            }
+        }
+        // Draw selection last so coincident points remain legible; repeated clicks cycle through candidates.
+        impacts.sortedBy { it.uuid == selectedId }.forEach { impact ->
+            val point = viewport.project(impact.point) ?: return@forEach
+            val at = Offset(point.x, point.y)
+            val radius = if (impact.uuid == selectedId) 12.dp.toPx() else 10.dp.toPx()
+            val color = if (impact.uuid in cancelled) cancelledInk else plotInk
+            if (impact.uuid == selectedId) drawCircle(Color.White, radius + 3.dp.toPx(), at)
+            drawCircle(color, radius, at)
+            val label = measurer.measure(impact.index.toString(), TextStyle(color = Color.White, fontSize = 11.sp))
+            drawText(label, topLeft = Offset(at.x - label.size.width / 2f, at.y - label.size.height / 2f))
+            if (impact.uuid in cancelled) {
+                val d = radius + 3.dp.toPx()
+                drawLine(cancelledInk, at + Offset(-d, -d), at + Offset(d, d), 2.dp.toPx())
+                drawLine(cancelledInk, at + Offset(-d, d), at + Offset(d, -d), 2.dp.toPx())
+            }
+        }
+    }
+}
+
+internal fun TargetZone.displayColor(): Color {
+    val hex = colorHex?.removePrefix("#")
+    if (colorHex?.startsWith("#") == true && hex != null && hex.matches(Regex("[0-9a-fA-F]{6}|[0-9a-fA-F]{8}"))) {
+        val argb = hex.toLong(16) or if (hex.length == 6) 0xff000000L else 0L
+        return Color(argb)
+    }
+    return when (colorName.lowercase(Locale.ROOT)) {
+        "yellow", "jaune" -> Color(0xffffd648)
+        "red", "rouge" -> Color(0xffed4750)
+        "blue", "bleu" -> Color(0xff419edb)
+        "black", "noir" -> Color(0xff252525)
+        "white", "blanc" -> Color.White
+        else -> Color(0xffcccccc)
+    }
+}
+
+@Composable
+internal fun ProgressPanel(analysis: SessionAnalysis, selectEnd: (String) -> Unit) {
+    if (analysis.ends.isEmpty()) return
+    var groupIndex by remember(analysis) { mutableStateOf(0) }
+    val group = analysis.summary.groups[groupIndex]
+    val ends = remember(analysis, groupIndex) { analysis.ends.filter { it.configuration == group.configuration } }
+    val frequencies = remember(ends) { validatedScoreDistribution(ends) }
+    val endStrip = key(group.configuration) { rememberLazyListState() }
+    Panel {
+        Text("Progression des volées", style = MaterialTheme.typography.titleMedium)
+        if (analysis.heterogeneous) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                itemsIndexed(analysis.summary.groups) { index, _ ->
+                    FilterChip(selected = groupIndex == index, onClick = { groupIndex = index },
+                        label = { Text("Configuration ${index + 1}") })
+                }
+            }
+        }
+        Text(group.configuration.shortLabel(), style = MaterialTheme.typography.bodyMedium)
+        Text(group.configuration.editionLabel(), style = MaterialTheme.typography.bodySmall)
+        Text("0–100 % du maximum des flèches actives de chaque volée. Annulations exclues.",
+            style = MaterialTheme.typography.bodySmall)
+        Text("Vert : validée · Ocre : provisoire · Sélectionnez une volée pour consulter son blason.",
+            style = MaterialTheme.typography.bodySmall)
+        LazyRow(state = endStrip, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            items(ends, key = { it.end.uuid }) { row ->
+                val percentage = row.totals.percentageOfRecordedArrows
+                val validated = row.end.status == EndStatus.VALIDATED
+                Surface(onClick = { selectEnd(row.end.uuid) }, color = Color(0xfff5f6f2),
+                    shape = RoundedCornerShape(6.dp), modifier = Modifier.width(98.dp)) {
+                    Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("#${row.end.index}", style = MaterialTheme.typography.titleSmall)
+                        Box(Modifier.height(100.dp).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+                            Box(Modifier.width(34.dp).height(((percentage ?: 0.0) * .9).toFloat().dp)
+                                .background(if (validated) validatedInk else provisionalInk, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)))
+                        }
+                        Text(percentage?.let { String.format(Locale.FRANCE, "%.1f %%", it) } ?: "—")
+                        Text("${row.totals.score} pts", style = MaterialTheme.typography.bodySmall)
+                        Text("${row.totals.impactCount} fl. actives", style = MaterialTheme.typography.bodySmall)
+                        Text(if (validated) "Validée" else "Provisoire", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+        if (endStrip.canScrollForward || endStrip.canScrollBackward) {
+            val scope = rememberCoroutineScope()
+            fun scrollTo(index: Int) {
+                scope.launch { endStrip.scrollToItem(index.coerceIn(0, ends.lastIndex)) }
+            }
+            fun page(direction: Int) {
+                val step = (endStrip.layoutInfo.visibleItemsInfo.size - 1).coerceAtLeast(1)
+                scrollTo(endStrip.firstVisibleItemIndex + direction * step)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(enabled = endStrip.canScrollBackward, onClick = { scrollTo(0) }) { Text("Début") }
+                TextButton(enabled = endStrip.canScrollBackward, onClick = { page(-1) }) { Text("Précédentes") }
+                TextButton(enabled = endStrip.canScrollForward, onClick = { page(1) }) { Text("Suivantes") }
+                TextButton(enabled = endStrip.canScrollForward, onClick = { scrollTo(ends.lastIndex) }) { Text("Fin") }
+            }
+        }
+        Text("— : aucune flèche active ; les volées vides ne deviennent pas un score à 0 %.",
+            style = MaterialTheme.typography.bodySmall)
+        HorizontalDivider()
+        Text("Répartition des scores finaux · volées validées", style = MaterialTheme.typography.titleSmall)
+        Text("X inclus dans sa valeur de score. Même configuration que le graphique.", style = MaterialTheme.typography.bodySmall)
+        if (frequencies.isEmpty()) Text("Aucune flèche active validée pour cette configuration.")
+        val maximum = frequencies.maxOfOrNull { it.count } ?: 1L
+        frequencies.forEach { bucket ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(if (bucket.score == 0) "M · 0" else bucket.score.toString(), Modifier.widthIn(min = 50.dp))
+                Box(Modifier.weight(1f).height(12.dp).background(Color(0xffedf1eb))) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(bucket.count.toFloat() / maximum).background(validatedInk))
+                }
+                Text(bucket.count.toString(), Modifier.widthIn(min = 30.dp))
+            }
+        }
+    }
+}
+
+internal fun ArrowImpact.scoreLabel(): String = when {
+    isX -> "X ($scoreFinal)"
+    isMiss -> "M"
+    else -> "$scoreFinal pts"
+}

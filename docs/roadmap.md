@@ -15,4 +15,11 @@ Ne pas annoncer de support Windows sans paquet réellement testé. Ne pas introd
 
 Les formats V3 et V4 couvrent les configurations par volée et, en V4, les annulations. Les photos restent une phase indépendante. Voir la [matrice des sauvegardes](architecture.md#compatibilité-des-archives).
 
-Pour D2, commencer par l’affichage du blason de la volée et ses traces. Ajouter ensuite la progression d’une séance, puis les comparaisons entre configurations exactes. Qualifier le paquet Windows séparément.
+Le premier lot D2 affiche le blason exact, les impacts, les annulations, les
+repositionnements et les décisions conservées. Il présente la progression des
+volées et un histogramme des scores finaux validés, séparés par configuration exacte.
+Les comparaisons entre séances et les mesures de groupement restent à développer.
+Qualifier le paquet Windows et la recette graphique séparément de la CI.
+
+Voir [ADR 001 — Vues D2](adr/001-vues-analyse-d2.md) et
+[validation Desktop](validation-desktop.md).
