@@ -7,7 +7,7 @@ import com.lmarchery.core.model.session.compareEndConfigurations
 import com.lmarchery.core.scoring.mixed.ConfigurationScoreGroup
 import com.lmarchery.core.scoring.mixed.ConfiguredEndScore
 
-internal data class ComparisonSide(val header: SessionHeader, val group: ConfigurationScoreGroup) {
+internal data class ComparisonSide(val group: ConfigurationScoreGroup) {
     val validatedTens = group.ends.asSequence()
         .map { it.context.end }
         .filter { it.status == EndStatus.VALIDATED }
@@ -31,6 +31,7 @@ internal data class SessionComparison(
     val groups: List<ComparedGroup>,
     val leftOnly: List<EndConfiguration>,
     val rightOnly: List<EndConfiguration>,
+    val repeatedUuid: RepeatedSessionUuid? = null,
 ) {
     // A precise diagnostic for a single pair. For mixed sessions the UI lists each unpaired configuration.
     val differences: Set<EndConfigurationField> get() = if (leftOnly.size == 1 && rightOnly.size == 1) {
@@ -40,12 +41,11 @@ internal data class SessionComparison(
 
 /** Projects shared aggregates by exact EndConfiguration equality, without changing score or denominators. */
 internal fun compareSessions(left: SessionAnalysis, right: SessionAnalysis): SessionComparison {
-    require(left.source.header.uuid != right.source.header.uuid) { "Choisissez deux séances distinctes." }
     val a = left.summary.groups.associateBy { it.configuration }
     val b = right.summary.groups.associateBy { it.configuration }
     val pairs = a.values.mapNotNull { group ->
         val match = b[group.configuration] ?: return@mapNotNull null
-        ComparedGroup(ComparisonSide(left.source.header, group), ComparisonSide(right.source.header, match))
+        ComparedGroup(ComparisonSide(group), ComparisonSide(match))
     }
     return SessionComparison(pairs, (a.keys - b.keys).toList(), (b.keys - a.keys).toList())
 }

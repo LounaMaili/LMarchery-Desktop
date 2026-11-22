@@ -135,6 +135,25 @@ internal fun recipeArchive(): DomainArchiveV4 {
     return (reconstructArchiveV4(snapshot) as ArchiveV4Reconstruction.Accepted).archive
 }
 
+internal fun crossArchive(base: DomainArchiveV4): DomainArchiveV4 {
+    val original = base.sessions.first()
+    val configuration = original.initialConfiguration
+    val time = at(172_800)
+    val metadata = ConfiguredSessionMetadata(SessionDateTime.fromInstant(time, ZoneId.of("Europe/Paris")),
+        "Recette B · autre contenu, même UUID")
+    val endId = original.ends.first().uuid
+    var revision = ConfiguredSession.create(original.uuid, metadata, configuration, time).start(time)
+        .createNextEnd(endId, time.plusSeconds(1))
+    listOf(NormalizedPoint(.04f, 0f), NormalizedPoint(.25f, 0f)).forEachIndexed { index, point ->
+        revision = revision.withImpact(endId, scoreArrowImpact(id(20 + index), index + 1,
+            configuration.targetType, point, configuration.scoringMode, createdAt = time.plusSeconds(2)))
+    }
+    revision = revision.validateEnd(endId, time.plusSeconds(3))
+    val shared = base.sessions.single { it.metadata.title.startsWith("Séance synthétique") }
+    val snapshot = snapshotArchiveV4(base.profiles, listOf(revision, shared), base.bows, base.arrowSets)
+    return (reconstructArchiveV4(snapshot) as ArchiveV4Reconstruction.Accepted).archive
+}
+
 internal fun largeHistoricalArchive(): ByteArray {
     val classic = ClassicTargetFixtures.classic40
     val target = classic.copy(uuid = id(92), isBuiltIn = false, maxScore = Int.MAX_VALUE,
@@ -161,5 +180,9 @@ fun main(args: Array<String>) {
     Files.createDirectories(file.parent)
     val codec = ArchiveV4JsonCodec()
     Files.write(file, codec.encode(syntheticV4()))
-    args.getOrNull(1)?.let { Files.write(Path.of(it), codec.encode(recipeArchive())) }
+    args.getOrNull(1)?.let {
+        val recipe = recipeArchive()
+        Files.write(Path.of(it), codec.encode(recipe))
+        args.getOrNull(2)?.let { second -> Files.write(Path.of(second), codec.encode(crossArchive(recipe))) }
+    }
 }

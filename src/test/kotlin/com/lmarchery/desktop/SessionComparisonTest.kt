@@ -107,7 +107,8 @@ class SessionComparisonTest {
     @Test fun `large custom scores remain exact and an empty session contributes no group`() {
         val file = directory.resolve("maximum.json")
         Files.write(file, largeHistoricalArchive())
-        val legacy = analyzeSession(assertIs<OpenArchiveResult.Opened>(ArchiveReader().open(file)).archive.sessions.single())
+        val entry = assertIs<OpenArchiveResult.Opened>(ArchiveReader().open(file)).archive.entries.single()
+        val legacy = entry.analysis().getOrThrow()
         val configuration = legacy.sessionConfiguration
         val other = sample(configuration, impactCount = 2)
         val pair = compareSessions(legacy, other).groups.single()
@@ -120,7 +121,7 @@ class SessionComparisonTest {
         assertTrue(empty.groups.isEmpty())
         assertTrue(empty.rightOnly.isEmpty())
         assertEquals(listOf(configuration), empty.leftOnly)
-        assertFailsWith<IllegalArgumentException> { compareSessions(legacy, legacy) }
+        assertFailsWith<IllegalArgumentException> { ArchiveComparison(entry, entry) }
     }
 
     private fun sample(configuration: EndConfiguration, impactCount: Int = 1): SessionAnalysis {

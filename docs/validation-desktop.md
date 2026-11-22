@@ -152,3 +152,28 @@ entrer dans **Comparer deux séances**.
    chaque côté. Vérifier la lisibilité au minimum de fenêtre de 810 × 520.
 5. Contrôler les empreintes des fichiers après la recette. La qualification du
    paquet Windows/MSI, ainsi que les essais sur matériel physique, restent à part.
+
+## Recette D2c
+
+Générer les archives synthétiques avec `./gradlew writeDemoArchive`. Ouvrir
+`build/demo/d2-recette.lmarchery.json` dans A et choisir
+`build/demo/d2c-archive-b.lmarchery.json` avec **Ouvrir l’archive B…**.
+
+1. Comparer **Séance mixte · salle et extérieur** dans A et **Recette B · autre
+   contenu, même UUID** dans B. Vérifier les noms, le diagnostic d’UUID commun,
+   et le groupe classique à 19/30 points actifs pour A et 18/20 pour B. La
+   configuration poulies ne figure que dans A.
+2. La volée #1 des deux côtés possède le même UUID. Ouvrir la barre A puis
+   revenir à la comparaison. Ouvrir la barre B et vérifier qu’elle affiche sa
+   propre volée (18 pts et deux flèches). Dans A, la seconde flèche a une
+   correction manuelle. Dans B, la seconde flèche vaut 8 sans cette correction.
+3. Choisir **Changer l’archive B…** et annuler le sélecteur. Réessayer avec un
+   fichier JSON invalide et vérifier le diagnostic, la conservation des deux
+   archives et la même paire affichée. Masquer le diagnostic.
+4. Choisir un troisième fichier synthétique valide pour B (par exemple
+   `build/demo/d1-synthetique.lmarchery.json`). Seul B doit changer. Vérifier le
+   sélecteur des séances dans le fichier choisi et la comparaison dans A via
+   **Comparer dans l’archive affichée**.
+5. Vérifier les empreintes avant et après l’essai. Les tests JVM couvrent aussi
+   les associations entre formats V1 à V4 et les fichiers de même nom. Les
+   essais physiques et la recette interactive Windows/MSI restent séparés.

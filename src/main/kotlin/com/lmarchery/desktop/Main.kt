@@ -23,7 +23,6 @@ import com.lmarchery.core.model.scoring.ScoreDecisionKind
 import com.lmarchery.core.model.session.*
 import com.lmarchery.core.model.time.SessionDateTime
 import com.lmarchery.core.scoring.configured.EndConfigurationOrigin
-import com.lmarchery.core.scoring.mixed.MixedScoringException
 import com.lmarchery.core.scoring.mixed.ScoringTotals
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -73,23 +72,46 @@ internal fun DesktopTheme(content: @Composable () -> Unit) {
 private fun DesktopReader(window: JFrame, initialFile: String?) {
     val reader = remember { ArchiveReader() }
     val scope = rememberCoroutineScope()
-    var result by remember { mutableStateOf<OpenArchiveResult?>(null) }
+    var workspace by remember { mutableStateOf(ArchiveWorkspace()) }
     var busy by remember { mutableStateOf(false) }
-    var selectedId by remember { mutableStateOf<String?>(null) }
 
-    suspend fun open(path: Path) {
-        val opened = withContext(Dispatchers.IO) { reader.open(path) }
-        result = opened
-        selectedId = (opened as? OpenArchiveResult.Opened)?.archive?.sessions?.firstOrNull()?.header?.uuid
+    suspend fun open(slot: ArchiveSlot, path: Path) {
+        val otherFile = workspace[slot.other]?.path
+        val result = withContext(Dispatchers.IO) { reader.open(path, otherFile) }
+        workspace = workspace.afterOpen(slot, result)
+    }
+
+    fun choose(slot: ArchiveSlot) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                val file = withContext(Dispatchers.Swing) {
+                    val chooser = JFileChooser().apply {
+                        dialogTitle = if (slot == ArchiveSlot.A) "Ouvrir l’archive A" else "Ouvrir l’archive B"
+                        fileFilter = FileNameExtensionFilter("Sauvegarde JSON LMarchery", "json")
+                        fileSelectionMode = JFileChooser.FILES_ONLY
+                        isMultiSelectionEnabled = false
+                    }
+                    if (chooser.showOpenDialog(window) == JFileChooser.APPROVE_OPTION) {
+                        chooser.selectedFile.toPath()
+                    } else null
+                }
+                if (file != null) open(slot, file)
+            } catch (_: java.nio.file.InvalidPathException) {
+                workspace = workspace.afterOpen(slot, OpenArchiveResult.Rejected("Le chemin fourni est invalide.", "FILE_PATH"))
+            } finally { busy = false }
+        }
     }
 
     LaunchedEffect(initialFile) {
         if (initialFile != null) {
             busy = true
             try {
-                open(Path.of(initialFile))
+                open(ArchiveSlot.A, Path.of(initialFile))
             } catch (_: java.nio.file.InvalidPathException) {
-                result = OpenArchiveResult.Rejected("Le chemin fourni est invalide.", "FILE_PATH")
+                workspace = workspace.afterOpen(ArchiveSlot.A,
+                    OpenArchiveResult.Rejected("Le chemin fourni est invalide.", "FILE_PATH"))
             } finally { busy = false }
         }
     }
@@ -102,42 +124,45 @@ private fun DesktopReader(window: JFrame, initialFile: String?) {
         ) {
             Text("LMarchery Desktop", style = MaterialTheme.typography.titleLarge, color = Color.White,
                 fontWeight = FontWeight.SemiBold)
-            Button(enabled = !busy, onClick = {
-                if (!busy) {
-                    busy = true
-                    scope.launch {
-                        try {
-                            val file = withContext(Dispatchers.Swing) {
-                                val chooser = JFileChooser().apply {
-                                    dialogTitle = "Ouvrir une sauvegarde LMarchery"
-                                    fileFilter = FileNameExtensionFilter("Sauvegarde JSON LMarchery", "json")
-                                    fileSelectionMode = JFileChooser.FILES_ONLY
-                                    isMultiSelectionEnabled = false
-                                }
-                                if (chooser.showOpenDialog(window) == JFileChooser.APPROVE_OPTION) {
-                                    chooser.selectedFile.toPath()
-                                } else null
-                            }
-                            if (file != null) open(file)
-                        } finally { busy = false }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (workspace.primary != null) {
+                    OutlinedButton(enabled = !busy, onClick = { choose(ArchiveSlot.B) },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)) {
+                        Text(if (workspace.secondary == null) "Ouvrir l’archive B…" else "Changer l’archive B…")
                     }
                 }
-            }) { Text("Ouvrir une sauvegarde…") }
+                Button(enabled = !busy, onClick = { choose(ArchiveSlot.A) }) {
+                    Text(if (workspace.primary == null) "Ouvrir une sauvegarde…" else "Changer l’archive A…")
+                }
+            }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        when (val current = result) {
-            null -> MessagePanel(
-                "Consulter une sauvegarde",
-                "Ouvrez un fichier JSON LMarchery V1 à V4 pour retrouver les séances, les volées et les scores enregistrés.",
-            )
-            is OpenArchiveResult.Rejected -> MessagePanel(
-                current.message,
-                listOfNotNull(current.code, current.path, current.detail).joinToString(" · "),
-            )
-            is OpenArchiveResult.Opened -> ArchiveScreen(current.archive, selectedId) { selectedId = it }
+        val primary = workspace.primary
+        val failure = workspace.failure
+        if (primary != null) {
+            if (failure != null) {
+                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer)
+                    .padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("${failure.slot.label} · ${failure.rejection.message}",
+                            color = MaterialTheme.colorScheme.onErrorContainer)
+                        Text(failure.rejection.diagnostic(), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    }
+                    TextButton(onClick = { workspace = workspace.copy(failure = null) }) { Text("Masquer") }
+                }
+            }
+            ArchiveScreen(primary, workspace.secondary)
+        } else if (failure != null) {
+            MessagePanel(failure.rejection.message, failure.rejection.diagnostic())
+        } else {
+            MessagePanel("Consulter une sauvegarde",
+                "Ouvrez un fichier JSON LMarchery V1 à V4 pour retrouver les séances, les volées et les scores enregistrés.")
         }
     }
 }
+
+private fun OpenArchiveResult.Rejected.diagnostic() = listOfNotNull(code, path, detail).joinToString(" · ")
 
 @Composable
 private fun MessagePanel(title: String, detail: String) {
@@ -149,82 +174,148 @@ private fun MessagePanel(title: String, detail: String) {
     }
 }
 
+private enum class ComparisonMode { SAME, CROSS }
+
+private class ArchiveTab(val slot: ArchiveSlot, val archive: OpenedArchive) {
+    var selected by mutableStateOf(archive.entries.firstOrNull())
+    var openedEnd by mutableStateOf<String?>(null)
+    var sameComparison by mutableStateOf<ArchiveComparison?>(null)
+    var crossSession by mutableStateOf<ArchiveSession?>(null)
+    val crossChoice get() = crossSession ?: selected
+
+    fun pairFromCurrent(): ArchiveComparison? {
+        sameComparison?.let { return it }
+        val first = selected ?: return null
+        val other = archive.entries.firstOrNull { it !== first } ?: return null
+        return ArchiveComparison(first, other)
+    }
+}
+
 @Composable
-private fun ArchiveScreen(archive: OpenedArchive, selectedId: String?, select: (String) -> Unit) {
-    val selected = remember(archive, selectedId) { archive.sessions.find { it.header.uuid == selectedId } }
-    var comparing by remember(archive) { mutableStateOf(false) }
-    var leftId by remember(archive) { mutableStateOf<String?>(null) }
-    var rightId by remember(archive) { mutableStateOf<String?>(null) }
-    var openedEnd by remember(archive) { mutableStateOf<String?>(null) }
-    val left = remember(archive, leftId) { archive.sessions.find { it.header.uuid == leftId } }
-    val right = remember(archive, rightId) { archive.sessions.find { it.header.uuid == rightId } }
+private fun ArchiveScreen(primary: OpenedArchive, secondary: OpenedArchive?) {
+    val a = remember(primary) { ArchiveTab(ArchiveSlot.A, primary) }
+    val b = remember(secondary) { secondary?.let { ArchiveTab(ArchiveSlot.B, it) } }
+    var browsing by remember { mutableStateOf(ArchiveSlot.A) }
+    val tab = if (browsing == ArchiveSlot.B) b ?: a else a
+    var mode by remember { mutableStateOf<ComparisonMode?>(null) }
+    var returnMode by remember { mutableStateOf<ComparisonMode?>(null) }
+    val same = tab.pairFromCurrent()
+    val cross = a.crossChoice?.let { left -> b?.crossChoice?.let { right -> ArchiveComparison(left, right) } }
+    val sameOption = ComparisonMode.SAME.takeIf { same != null }
+    val crossOption = ComparisonMode.CROSS.takeIf { cross != null }
+    val comparison = when (mode) {
+        ComparisonMode.SAME -> same
+        ComparisonMode.CROSS -> cross
+        null -> null
+    }
+    val resume = returnMode?.takeIf { it == sameOption || it == crossOption }
+    val available = resume ?: crossOption ?: sameOption
+
+    fun enter(option: ComparisonMode) {
+        if (option == ComparisonMode.SAME) tab.sameComparison = same
+        if (option == ComparisonMode.CROSS) {
+            a.crossSession = cross?.left
+            b?.crossSession = cross?.right
+        }
+        mode = option
+        returnMode = null
+    }
+
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.width(278.dp).fillMaxHeight().background(Color(0xffeff2ed))) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Séances", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                Text(archive.filename, style = MaterialTheme.typography.bodySmall, color = quiet,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("JSON V" + archive.version + " · " + archive.sessions.size + " séance(s) · Lecture seule",
-                    style = MaterialTheme.typography.bodySmall, color = quiet)
-                if (archive.sessions.size >= 2) {
-                    OutlinedButton(onClick = {
-                        if (comparing) {
-                            comparing = false
-                        } else {
-                            if (leftId == null || rightId == null) {
-                                leftId = selectedId ?: archive.sessions.first().header.uuid
-                                rightId = archive.sessions.first { it.header.uuid != leftId }.header.uuid
-                            }
-                            comparing = true
+                if (b != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(a, b).forEach { option ->
+                            FilterChip(selected = tab.slot == option.slot, onClick = {
+                                browsing = option.slot
+                                mode = null
+                                returnMode = null
+                            }, label = { Text(option.slot.label) })
                         }
-                    }) { Text(if (comparing) "Retour aux séances" else "Comparer deux séances") }
+                    }
+                }
+                Text(tab.archive.filename, style = MaterialTheme.typography.bodySmall, color = quiet,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("JSON V${tab.archive.version} · ${tab.archive.entries.size} séance(s) · Lecture seule",
+                    style = MaterialTheme.typography.bodySmall, color = quiet)
+                if (available != null || comparison != null) {
+                    OutlinedButton(onClick = {
+                        if (comparison != null) mode = null else available?.let(::enter)
+                    }) {
+                        Text(when {
+                            comparison != null -> "Retour aux séances"
+                            resume != null -> "Revenir à la comparaison"
+                            else -> "Comparer deux séances"
+                        })
+                    }
                 }
             }
             HorizontalDivider(color = line)
-            LazyColumn(contentPadding = PaddingValues(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                items(archive.sessions, key = { it.header.uuid }) { session ->
-                    val entry = session.header
-                    val active = !comparing && entry.uuid == selectedId
-                    Surface(
-                        onClick = {
-                            comparing = false
-                            openedEnd = null
-                            select(entry.uuid)
-                        }, color = if (active) validBackground else Color.Transparent,
-                        shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(entry.title, color = ink, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(entry.date.localDateTime.format(civilFormatter) + " · " + entry.status.label(),
-                                style = MaterialTheme.typography.bodySmall, color = quiet)
+            key(tab.archive) {
+                LazyColumn(contentPadding = PaddingValues(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(tab.archive.entries, key = { it.header.uuid }) { session ->
+                        val entry = session.header
+                        val active = comparison == null && tab.selected === session
+                        Surface(
+                            onClick = {
+                                mode = null
+                                returnMode = null
+                                tab.openedEnd = null
+                                tab.selected = session
+                            }, color = if (active) validBackground else Color.Transparent,
+                            shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(entry.title, color = ink, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(entry.date.localDateTime.format(civilFormatter) + " · " + entry.status.label(),
+                                    style = MaterialTheme.typography.bodySmall, color = quiet)
+                            }
                         }
                     }
                 }
             }
         }
         VerticalDivider(color = line)
+        val selected = tab.selected
         when {
-            comparing && left != null && right != null -> ComparisonScreen(
-                archive.sessions, left, right, setLeft = { leftId = it }, setRight = { rightId = it },
-            ) { sessionId, endId ->
-                openedEnd = endId
-                select(sessionId)
-                comparing = false
-            }
+            comparison != null -> ComparisonScreen(
+                comparison,
+                originLabel = { archive -> if (archive === a.archive) a.slot.label else ArchiveSlot.B.label },
+                switchMode = if (sameOption != null && crossOption != null) {
+                    { enter(if (mode == ComparisonMode.SAME) ComparisonMode.CROSS else ComparisonMode.SAME) }
+                } else null,
+                select = { seat, session ->
+                    if (mode == ComparisonMode.SAME) {
+                        tab.sameComparison = if (seat == ComparisonSeat.A) comparison.copy(left = session)
+                        else comparison.copy(right = session)
+                    } else if (seat == ComparisonSeat.A) a.crossSession = session
+                    else b?.crossSession = session
+                },
+                openSession = { seat, endId ->
+                    val session = comparison[seat]
+                    val origin = if (session.archive === a.archive) a else checkNotNull(b)
+                    origin.selected = session
+                    origin.openedEnd = endId
+                    browsing = origin.slot
+                    returnMode = mode
+                    mode = null
+                },
+            )
             selected == null -> MessagePanel("Aucune séance", "Cette sauvegarde est valide et ne contient aucune séance.")
-            else -> key(archive, selected.header.uuid) { SessionScreen(selected, archive.catalog, openedEnd) }
+            else -> key(selected, tab.openedEnd) { SessionScreen(selected, tab.openedEnd) }
         }
     }
 }
 
 @Composable
-private fun SessionScreen(source: SessionSource, catalog: EquipmentCatalog?, initialEnd: String?) {
-    val result by produceState<Result<SessionAnalysis>?>(null, source) {
-        value = withContext(Dispatchers.Default) {
-            try { Result.success(analyzeSession(source)) }
-            catch (error: MixedScoringException) { Result.failure(error) }
-        }
+private fun SessionScreen(session: ArchiveSession, initialEnd: String?) {
+    val source = session.source
+    val catalog = session.archive.catalog
+    val result by produceState<Result<SessionAnalysis>?>(null, session) {
+        value = withContext(Dispatchers.Default) { session.analysis() }
     }
     val analysis = result?.getOrNull()
     val issue = result?.exceptionOrNull()

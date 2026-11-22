@@ -8,6 +8,7 @@ import com.lmarchery.core.model.equipment.Bow
 import com.lmarchery.core.model.session.Session
 import com.lmarchery.core.scoring.archive.TargetProfileSnapshot
 import com.lmarchery.core.scoring.configured.ConfiguredSession
+import com.lmarchery.core.scoring.mixed.MixedScoringException
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -20,11 +21,16 @@ internal sealed interface OpenArchiveResult {
 }
 
 internal class ArchiveReader(private val decoder: ArchiveDocumentDecoder = ArchiveDocumentDecoder()) {
-    fun open(file: Path): OpenArchiveResult {
+    fun open(file: Path, otherFile: Path? = null): OpenArchiveResult {
+        val source: Path
         val limit = JsonLimits().maxBytes
         val bytes = try {
+            source = file.toAbsolutePath()
             if (!Files.isRegularFile(file, NOFOLLOW_LINKS)) {
                 return OpenArchiveResult.Rejected("Choisissez un fichier de sauvegarde ordinaire.", "FILE_TYPE")
+            }
+            if (otherFile != null && (source == otherFile || sameAvailableFile(source, otherFile))) {
+                return OpenArchiveResult.Rejected("Ce fichier est déjà ouvert dans l’autre archive.", "FILE_ALREADY_OPEN")
             }
             Files.newInputStream(file, NOFOLLOW_LINKS).use { it.readNBytes(limit + 1) }
         } catch (_: IOException) {
@@ -37,8 +43,17 @@ internal class ArchiveReader(private val decoder: ArchiveDocumentDecoder = Archi
         }
         return when (val document = decoder.decode(bytes)) {
             is ArchiveDocumentRead.Rejected -> document.toDiagnostic()
-            else -> OpenArchiveResult.Opened(OpenedArchive(file.fileName.toString(), document))
+            else -> OpenArchiveResult.Opened(OpenedArchive(source, document))
         }
+    }
+
+    private fun sameAvailableFile(first: Path, second: Path): Boolean = try {
+        Files.isSameFile(first, second)
+    } catch (_: IOException) {
+        // The other snapshot remains available even if its original file has moved.
+        false
+    } catch (_: SecurityException) {
+        false
     }
 }
 
@@ -56,10 +71,25 @@ private fun ArchiveDocumentRead.Rejected.toDiagnostic() = OpenArchiveResult.Reje
 )
 
 /** The accepted graph remains in its original version. Views hold references to its immutable values. */
-internal class OpenedArchive(val filename: String, val document: ArchiveDocumentRead) {
+internal class OpenedArchive(val path: Path, val document: ArchiveDocumentRead) {
+    val filename: String get() = path.fileName.toString()
     val version: Int
     val sessions: List<SessionSource>
     val catalog: EquipmentCatalog?
+    val entries: List<ArchiveSession> by lazy { sessions.map { ArchiveSession(this, it) } }
+    private val analyses = LinkedHashMap<String, Result<SessionAnalysis>>(3, 0.75f, true)
+
+    /** Called off the UI thread. Cache only the two most recently inspected sessions in this snapshot. */
+    @Synchronized
+    fun analysis(source: SessionSource): Result<SessionAnalysis> {
+        val id = source.header.uuid
+        analyses[id]?.let { return it }
+        val result = try { Result.success(analyzeSession(source)) }
+        catch (error: MixedScoringException) { Result.failure(error) }
+        if (analyses.size == 2) analyses.remove(analyses.keys.first())
+        analyses[id] = result
+        return result
+    }
 
     init {
         when (document) {

@@ -1,6 +1,6 @@
 # Architecture initiale — LMarchery Desktop
 
-**Statut D1 / D2b.** Le lecteur Desktop présente les blasons, les traces, la progression et la comparaison de deux séances d’une même archive. Les phases Photo et Live restent à l’étude.
+**Statut D1 / D2c.** Le lecteur Desktop présente les blasons, les traces, la progression et la comparaison de deux séances, dans une archive ou entre deux archives. Les phases Photo et Live restent à l’étude.
 
 ## Objectif produit
 
@@ -11,7 +11,7 @@ Application Linux et Windows dédiée à la consultation, l'analyse et à terme 
 - `Main.kt` contient la fenêtre Compose, le sélecteur de fichiers du JDK et la navigation dans la sauvegarde. La lecture et les calculs s’effectuent hors du fil d’affichage.
 - `ArchiveReader.kt` limite la lecture à 16 Mio, ouvre les fichiers ordinaires en lecture seule et appelle `ArchiveDocumentDecoder`. Celui-ci sélectionne le codec strict publié et vérifie tout le graphe avant de le présenter. Un fichier vide ou invalide produit un diagnostic avec le code et le chemin du codec. Un document valide sans séance produit une liste vide.
 - `SessionAnalysis.kt` prépare la présentation à partir des agrégats métier immuables. Il conserve les objets d’origine, y compris les profils complets, les dates civiles, les décisions et les traces. Les codes et chemins techniques restent disponibles dans les diagnostics.
-- La sélection et l’archive sont conservées en mémoire. L’application n’a besoin ni de base de données ni de réseau pour consulter une sauvegarde. Le sélecteur ouvre un fichier à la demande de l’utilisateur.
+- La sélection et les archives acceptées sont conservées en mémoire. L’application n’a besoin ni de base de données ni de réseau pour consulter une sauvegarde. Le sélecteur ouvre un fichier à la demande de l’utilisateur.
 
 ## Vues D2
 
@@ -27,6 +27,9 @@ limites de l'historique.
 `ComparisonScreen.kt` affiche la portée et les dénominateurs des résultats, puis
 aligne les deux progressions par index. Les actions ouvrent la séance ou la
 volée d’origine. Voir [ADR 002](adr/002-comparaison-seances-d2b.md).
+`ArchiveWorkspace.kt` conserve deux instantanés acceptés et rattache chaque
+séance à son archive. Voir [ADR 004](adr/004-comparaison-archives-d2c.md) pour
+l’identité des séances et les effets d’une erreur de chargement.
 Les groupements et la dispersion font l’objet d’une
 [proposition pour le cœur partagé](adr/003-proposition-groupements-dispersion.md).
 

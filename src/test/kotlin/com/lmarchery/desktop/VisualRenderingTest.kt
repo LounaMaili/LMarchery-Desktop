@@ -118,16 +118,16 @@ class VisualRenderingTest {
         val left = analyzeSession(SessionSource.Configured(archive.sessions.first()))
         val right = analyzeSession(SessionSource.Configured(archive.sessions.last()))
         val group = compareSessions(left, right).groups.single()
-        var selected: Pair<String, String>? = null
+        var selected: Pair<ComparisonSeat, String>? = null
         val scene = ImageComposeScene(900, 430, Density(1f), coroutineContext = coroutineContext) {
             DesktopTheme { ComparisonProgression(group) { session, end -> selected = session to end } }
         }
         try {
             render(scene, "comparaison-progression")
             tap(scene, 68f, 140f)
-            assertEquals(left.source.header.uuid to left.ends.first().end.uuid, selected)
+            assertEquals(ComparisonSeat.A to left.ends.first().end.uuid, selected)
             tap(scene, 68f, 225f)
-            assertEquals(right.source.header.uuid to right.ends.first().end.uuid, selected)
+            assertEquals(ComparisonSeat.B to right.ends.first().end.uuid, selected)
         } finally { scene.close() }
     }
 
