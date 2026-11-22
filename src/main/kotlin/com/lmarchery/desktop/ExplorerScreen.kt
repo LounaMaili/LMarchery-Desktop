@@ -40,12 +40,19 @@ internal class ExplorerViewState {
     var selections by mutableStateOf(emptyMap<ExplorerSession, ExplorerEndSelection>())
     var applied by mutableStateOf<AppliedExploration?>(null)
     var showingResults by mutableStateOf(false)
+    var showingGlobal by mutableStateOf(false)
     var seriesIndex by mutableIntStateOf(0)
     var measure by mutableStateOf(GroupingMeasure.CENTER_DISTANCE)
+    var heatmapResolution by mutableIntStateOf(DEFAULT_HEATMAP_RESOLUTION)
+    var heatmapMode by mutableStateOf(HeatmapMode.BOTH)
+    var heatmapMetric by mutableStateOf(HeatmapMetric.COUNT)
+    var heatmapPalette by mutableStateOf(HeatmapPalette.BLUE)
     var failure by mutableStateOf<String?>(null)
 }
 
-internal data class AppliedExploration(val query: ExplorerQuery, val result: ExplorerAnalysis)
+internal class AppliedExploration(val query: ExplorerQuery, val result: ExplorerAnalysis, initialGrid: ExplorerSpatialGrids) {
+    val spatialByResolution = mutableStateMapOf(DEFAULT_HEATMAP_RESOLUTION to initialGrid)
+}
 
 internal fun parseExplorerPeriod(start: String, end: String): Result<ExplorerPeriod> = runCatching {
     fun parse(input: String): LocalDate? = input.trim().takeIf { it.isNotEmpty() }?.let {
@@ -74,8 +81,12 @@ internal fun ExplorerScreen(
         } else {
             val applied = state.applied
             if (state.showingResults && applied != null) {
-                ExplorerResults(applied, state) { row ->
-                    openEnd(row.origin, state.display.copy(missPolicy = applied.query.missPolicy))
+                if (state.showingGlobal && applied.result.series.isNotEmpty()) {
+                    ExplorerGlobalResults(applied, state)
+                } else {
+                    ExplorerResults(applied, state) { row ->
+                        openEnd(row.origin, state.display.copy(missPolicy = applied.query.missPolicy))
+                    }
                 }
             } else {
                 ExplorerSelectionScreen(catalog, state)
@@ -141,8 +152,12 @@ private fun ExplorerSelectionScreen(catalog: ExplorerCatalog, state: ExplorerVie
                             state.failure = null
                             scope.launch {
                                 try {
-                                    val result = withContext(Dispatchers.Default) { exploreStatistics(catalog, requested) }
-                                    state.applied = AppliedExploration(requested, result)
+                                    val (result, grid) = withContext(Dispatchers.Default) {
+                                        val analysis = exploreStatistics(catalog, requested)
+                                        analysis to analysis.spatialGrids(DEFAULT_HEATMAP_RESOLUTION)
+                                    }
+                                    state.heatmapResolution = DEFAULT_HEATMAP_RESOLUTION
+                                    state.applied = AppliedExploration(requested, result, grid)
                                     state.seriesIndex = 0
                                     state.showingResults = true
                                 } catch (error: MixedScoringException) {
@@ -270,7 +285,12 @@ private fun ExplorerResults(applied: AppliedExploration, state: ExplorerViewStat
                         val first = rows.first().origin.session
                         Text("${first.provenance()} · ${rows.distinctBy { it.origin.session }.size} séance(s) · ${rows.size} volée(s)")
                     }
-                    TextButton(onClick = { state.showingResults = false }) { Text("Modifier la sélection") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { state.showingResults = false }) { Text("Modifier la sélection") }
+                        if (series != null) {
+                            TextButton(onClick = { state.showingGlobal = true }) { Text("Statistiques globales et carte") }
+                        }
+                    }
                 }
             }
             analysis.overlap?.let { overlap ->
@@ -289,7 +309,7 @@ private fun ExplorerResults(applied: AppliedExploration, state: ExplorerViewStat
                         }
                         Text("Même échelle pour cette configuration et ce statut. Les volées suivent les dates de séance.",
                             style = MaterialTheme.typography.bodySmall)
-                        Text("Les barres décrivent chaque volée. Moyenne des centres et dispersion globale indisponibles.",
+                        Text("Les barres décrivent chaque volée.",
                             style = MaterialTheme.typography.bodySmall)
                         UnitNote(unit)
                     }
@@ -309,7 +329,7 @@ private fun ExplorerResults(applied: AppliedExploration, state: ExplorerViewStat
 }
 
 @Composable
-private fun ExplorerOverlapPanel(overlap: ExplorerOverlap) {
+internal fun ExplorerOverlapPanel(overlap: ExplorerOverlap) {
     Panel {
         Text("Provenance et recoupements", style = MaterialTheme.typography.titleMedium)
         Text("Chaque archive forme sa propre série. Les compteurs de sélection sont séparés.")
@@ -380,8 +400,8 @@ private fun ExplorerMeasureDialog(row: ExplorerRow, overlap: ExplorerEndOverlap?
 }
 
 private fun ExplorerSession.key() = "${slot.name}/${entry.header.uuid}"
-private fun ExplorerSession.provenance() = "${slot.label} · ${archive.filename} · JSON V${archive.version}"
-private fun ExplorerScope.label() = "${configuration.shortLabel()} · ${status.label()}"
+internal fun ExplorerSession.provenance() = "${slot.label} · ${archive.filename} · JSON V${archive.version}"
+internal fun ExplorerScope.label() = "${configuration.shortLabel()} · ${status.label()}"
 
 private fun ExplorerEndOverlap.label() = when (this) {
     ExplorerEndOverlap.IDENTICAL -> "Volée identique dans les deux archives"

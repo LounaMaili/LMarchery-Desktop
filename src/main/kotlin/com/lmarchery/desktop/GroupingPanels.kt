@@ -262,13 +262,13 @@ internal val GroupingUnit.label: String get() = when (this) {
     GroupingUnit.MILLIMETERS -> "Millimètres (mm)"
 }
 
-private val GroupingUnit.symbol: String get() = when (this) {
+internal val GroupingUnit.symbol: String get() = when (this) {
     GroupingUnit.NORMALIZED -> "r"
     GroupingUnit.CENTIMETERS -> "cm"
     GroupingUnit.MILLIMETERS -> "mm"
 }
 
-private fun Double?.withUnit(unit: GroupingUnit): String = if (this == null) "—" else "${groupingNumber()} ${unit.symbol}"
+internal fun Double?.withUnit(unit: GroupingUnit): String = if (this == null) "—" else "${groupingNumber()} ${unit.symbol}"
 
 /** Formatting only. A nonzero representable length never becomes a displayed zero. */
 internal fun Double?.groupingNumber(): String = when {

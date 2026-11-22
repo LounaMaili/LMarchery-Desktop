@@ -156,15 +156,7 @@ internal fun TargetPlot(
         if (size.width <= 0 || size.height <= 0) return@Canvas
         val viewport = TargetViewport(size.width, size.height, extent)
         val center = Offset(viewport.center.x, viewport.center.y)
-        for (zone in target.zones.sortedByDescending { it.outerRadiusNormalized }) {
-            drawCircle(zone.displayColor(), viewport.radius * zone.outerRadiusNormalized, center)
-            drawCircle(Color(0xff444444), viewport.radius * zone.outerRadiusNormalized, center,
-                style = Stroke(1.dp.toPx()))
-        }
-        if (target.xRingEnabled) {
-            drawCircle(Color.DarkGray, target.innerTenRadiusNormalized * viewport.radius, center,
-                style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
-        }
+        drawTargetFace(target, viewport)
         if (grouping != null) clipRect { drawGrouping(grouping, viewport, center, showMeanRadius) }
         val selected = impacts.find { it.uuid == selectedId }
         if (showTraces && selected != null) {
@@ -195,6 +187,26 @@ internal fun TargetPlot(
                 drawLine(cancelledInk, at + Offset(-d, d), at + Offset(d, -d), 2.dp.toPx())
             }
         }
+    }
+}
+
+internal fun DrawScope.drawTargetFace(
+    target: TargetType,
+    viewport: TargetViewport,
+    fillAlpha: Float = 1f,
+    outlineColor: Color = Color(0xff444444),
+) {
+    val center = Offset(viewport.center.x, viewport.center.y)
+    val zones = target.zones.sortedByDescending { it.outerRadiusNormalized }
+    for (zone in zones) {
+        val radius = viewport.radius * zone.outerRadiusNormalized
+        if (fillAlpha > 0f) drawCircle(zone.displayColor(), radius, center, alpha = fillAlpha)
+        drawCircle(outlineColor, radius, center, style = Stroke(1.dp.toPx()))
+    }
+    if (target.xRingEnabled) {
+        drawCircle(if (outlineColor.alpha == 1f) Color.DarkGray else outlineColor,
+            target.innerTenRadiusNormalized * viewport.radius, center,
+            style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
     }
 }
 
