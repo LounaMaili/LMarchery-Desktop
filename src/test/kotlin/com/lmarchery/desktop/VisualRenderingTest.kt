@@ -14,8 +14,19 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asComposeCanvas
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.PlatformContext
+import androidx.compose.ui.platform.PlatformRootForTest
+import androidx.compose.ui.scene.CanvasLayersComposeScene
+import androidx.compose.ui.scene.ComposeSceneContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.lmarchery.core.export.ArchiveV4JsonCodec
 import com.lmarchery.core.model.target.TargetZone
@@ -26,6 +37,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
+import org.jetbrains.skia.Surface
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayInputStream
 import java.nio.file.Files
@@ -340,6 +352,7 @@ class VisualRenderingTest {
         } finally { scene.close() }
     }
 
+    @OptIn(InternalComposeUiApi::class)
     @Test fun `result tabs select each section directly at minimum width`(@TempDir temporary: Path): Unit = runBlocking {
         val (archive, catalog, applied) = combinedExploration(temporary)
         val state = ExplorerViewState().apply {
@@ -347,25 +360,40 @@ class VisualRenderingTest {
             this.applied = applied
             showingResults = true
         }
-        val scene = ImageComposeScene(510, 490, Density(1f), coroutineContext = coroutineContext) {
-            DesktopTheme { ExplorerScreen(archive, null, state) { _, _ -> } }
+        val roots = mutableSetOf<PlatformRootForTest>()
+        val context = object : ComposeSceneContext {
+            override val platformContext = object : PlatformContext by PlatformContext.Empty {
+                override val rootForTestListener = object : PlatformContext.RootForTestListener {
+                    override fun onRootForTestCreated(root: PlatformRootForTest) { roots.add(root) }
+                    override fun onRootForTestDisposed(root: PlatformRootForTest) { roots.remove(root) }
+                }
+            }
+        }
+        val size = IntSize(510, 490)
+        val scene = CanvasLayersComposeScene(density = Density(1f), size = size,
+            coroutineContext = coroutineContext, composeSceneContext = context)
+        fun tab(page: ExplorerResultPage) = roots.flatMap { it.semanticsOwner.getAllSemanticsNodes(true) }.single { node ->
+            node.config.getOrNull(SemanticsProperties.Role) == Role.Tab &&
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == page.label } == true
         }
         try {
-            val initial = render(scene, "onglets-taille-minimum")
-            // The first tab's indicator anchors the row even when the title wraps on the host font.
-            val indicatorColor = 0xff17634f.toInt()
-            val indicatorY = (0 until initial.height / 2).first { y ->
-                (0 until initial.width).count { x -> initial.getRGB(x, y) == indicatorColor } > initial.width / 8
-            }
-            val indicator = (0 until initial.width).filter { x -> initial.getRGB(x, indicatorY) == indicatorColor }
-            val firstCenter = (indicator.first() + indicator.last()) / 2f
-            val tabWidth = indicator.last() - indicator.first() + 1
-            for (page in listOf(ExplorerResultPage.ZONES, ExplorerResultPage.HEATMAP,
-                ExplorerResultPage.STATISTICS, ExplorerResultPage.ENDS)) {
-                tap(scene, firstCenter + page.ordinal * tabWidth, indicatorY - 20f)
-                render(scene, "onglet-${page.name.lowercase()}")
-                assertEquals(page, state.resultPage)
-                assertSame(applied, state.applied)
+            scene.setContent { DesktopTheme { ExplorerScreen(archive, null, state) { _, _ -> } } }
+            Surface.makeRasterN32Premul(size.width, size.height).use { surface ->
+                fun recompose() {
+                    frameNanos += 200_000_000L
+                    scene.render(surface.canvas.asComposeCanvas(), frameNanos)
+                }
+                recompose()
+                for (page in listOf(ExplorerResultPage.ZONES, ExplorerResultPage.HEATMAP,
+                    ExplorerResultPage.STATISTICS, ExplorerResultPage.ENDS)) {
+                    val target = tab(page)
+                    assertTrue(target.boundsInRoot.width > 0f && target.boundsInRoot.height > 0f)
+                    assertTrue(target.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke() == true)
+                    recompose()
+                    assertEquals(page, state.resultPage)
+                    assertEquals(true, tab(page).config.getOrNull(SemanticsProperties.Selected))
+                    assertSame(applied, state.applied)
+                }
             }
         } finally { scene.close() }
     }
