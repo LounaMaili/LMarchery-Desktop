@@ -60,6 +60,6 @@ Architecture candidate : **desktop hôte local de session**, Android client opt-
 
 ## Critères de validation initiaux
 
-Fedora KDE, lancement de l’application, import V1 à V4 sur fixtures synthétiques, vérification des mêmes scores et décisions que le cœur, refus des archives incompatibles et conservation du fichier original. Windows, mesure sur des volumes représentatifs et CI propre au dépôt restent à qualifier.
+Fedora KDE, lancement de l’application, import V1 à V4 sur fixtures synthétiques, vérification des mêmes scores et décisions que le cœur, refus des archives incompatibles et conservation du fichier original. La CI Desktop exécute les tests et construit une distribution Linux/Windows, puis reconstruit les JAR hors ligne. Son résultat doit être vérifié sur chaque SHA. La recette graphique Windows et les mesures sur des volumes représentatifs restent à qualifier. Voir [validation-desktop.md](validation-desktop.md).
 
 Voir [roadmap.md](roadmap.md).

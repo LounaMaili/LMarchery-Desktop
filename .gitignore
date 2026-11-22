@@ -4,3 +4,9 @@ build/
 out/
 .idea/
 *.iml
+
+# Archives, médias et paramètres utilisateur
+*.lmarchery.json
+local.properties
+*.jks
+*.keystore

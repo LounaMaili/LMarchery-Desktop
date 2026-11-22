@@ -17,6 +17,7 @@ rootProject.name = "LMarchery-Desktop"
 
 val shared = rootDir.resolve("shared/lmarchery")
 val expected = rootDir.resolve("gradle/lmarchery-core.ref").readText().trim()
+require(expected.matches(Regex("[0-9a-f]{40}"))) { "La référence du cœur doit être un SHA complet." }
 require(shared.resolve(".git").exists()) {
     "Initialisez le sous-module LMarchery avec git submodule update --init."
 }

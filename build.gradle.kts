@@ -21,6 +21,10 @@ subprojects {
 }
 
 allprojects {
+    tasks.withType<AbstractArchiveTask>().configureEach {
+        isPreserveFileTimestamps = false
+        isReproducibleFileOrder = true
+    }
     tasks.withType<Test>().configureEach { useJUnitPlatform() }
 }
 
@@ -54,4 +58,30 @@ tasks.register<JavaExec>("writeDemoArchive") {
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass = "com.lmarchery.desktop.DemoArchiveKt"
     args(layout.buildDirectory.file("demo/d1-synthetique.lmarchery.json").get().asFile.absolutePath)
+}
+
+// Resolve both CI platforms when refreshing verification metadata on either host.
+val verificationWindowsRuntime by configurations.creating
+val verificationLinuxRuntime by configurations.creating
+listOf(verificationWindowsRuntime, verificationLinuxRuntime).forEach { configuration ->
+    configuration.attributes {
+        val runtimeAttributes = configurations.getByName("runtimeClasspath").attributes
+        runtimeAttributes.keySet().forEach { key ->
+            @Suppress("UNCHECKED_CAST")
+            val typedKey = key as Attribute<Any>
+            attribute(typedKey, checkNotNull(runtimeAttributes.getAttribute(typedKey)))
+        }
+    }
+}
+dependencies {
+    verificationWindowsRuntime(compose.desktop.windows_x64)
+    verificationLinuxRuntime(compose.desktop.linux_x64)
+}
+tasks.register("resolveDesktopDependencies") {
+    description = "Résout les dépendances JVM et natives Linux/Windows pour la vérification SHA-256."
+    doLast {
+        allprojects.forEach { project ->
+            project.configurations.filter { it.isCanBeResolved }.forEach { it.resolve() }
+        }
+    }
 }
