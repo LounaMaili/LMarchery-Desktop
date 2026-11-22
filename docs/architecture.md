@@ -1,6 +1,6 @@
 # Architecture initiale — LMarchery Desktop
 
-**Statut D1 / D2c.** Le lecteur Desktop présente les blasons, les traces, la progression et la comparaison de deux séances, dans une archive ou entre deux archives. Les phases Photo et Live restent à l’étude.
+**Statut D1 / D2d.** Le lecteur Desktop présente les blasons, les traces, la progression et la comparaison de deux séances, dans une archive ou entre deux archives. Les vues de groupement consomment le moteur JVM partagé. Les phases Photo et Live restent à l’étude.
 
 ## Objectif produit
 
@@ -30,13 +30,15 @@ volée d’origine. Voir [ADR 002](adr/002-comparaison-seances-d2b.md).
 `ArchiveWorkspace.kt` conserve deux instantanés acceptés et rattache chaque
 séance à son archive. Voir [ADR 004](adr/004-comparaison-archives-d2c.md) pour
 l’identité des séances et les effets d’une erreur de chargement.
-Les groupements et la dispersion font l’objet d’une
-[proposition pour le cœur partagé](adr/003-proposition-groupements-dispersion.md).
+`SessionGroupings.kt` indexe les séries du moteur pour une séance dans
+son archive. `GroupingPanels.kt` affiche les mesures, les effectifs et les
+progressions sur une échelle commune en comparaison. Voir
+[ADR 005](adr/005-integration-groupements-d2d.md).
 
 ## Cœur partagé et reproductibilité
 
 D1 part de la tête `a3d71d58c1ed83f3136f6cfadb8cd9230727ea86` de la [PR Desktop #1](https://github.com/LounaMaili/LMarchery-Desktop/pull/1). Le sous-module `shared/lmarchery` et `gradle/lmarchery-core.ref` fixent le cœur à
-[`26e8f42d83ea5abe4476973f5613e8d7e401f191`](https://github.com/LounaMaili/LMarchery/commit/26e8f42d83ea5abe4476973f5613e8d7e401f191).
+[`78c08b629ec98b73706a859cc3707d4b808f40da`](https://github.com/LounaMaili/LMarchery/commit/78c08b629ec98b73706a859cc3707d4b808f40da), qui expose l’API de groupement dans `core:scoring`.
 Gradle vérifie le commit et l’état des trois modules. Le build inclut leurs scripts et sources d’origine en JVM, écrit ses produits sous `build/shared` et inscrit le SHA dans la version des JAR. Le projet Desktop utilise ses propres paramètres Gradle. Les projets Android, Room, les manifests et le SDK restent hors du build. Une mise à niveau se fait en changeant ensemble la référence de sous-module et le fichier de contrôle, puis en relançant les tests croisés. Une publication Maven versionnée pourra remplacer la compilation locale si le cœur devient un artefact distribué.
 
 Le build D1 utilise le JDK Temurin 21, [Gradle 8.10.2](https://docs.gradle.org/8.10.2/userguide/compatibility.html), [Kotlin 2.0.21](https://github.com/JetBrains/kotlin/releases/tag/v2.0.21), [Compose Multiplatform 1.7.3](https://github.com/JetBrains/compose-multiplatform/releases/tag/v1.7.3), coroutines Swing 1.9.0 et Gson 2.13.2 hérité de l’export. Le wrapper garde le checksum de distribution. Compose utilise le paquet natif de l’hôte. Les formats RPM/DEB et MSI relèvent de la distribution sur leurs systèmes respectifs.
@@ -62,7 +64,7 @@ D1 présente score, volées et flèches actives par statut, moyennes par flèche
 - En FREE, la capacité correspond au maximum des flèches actives présentes dans la portée. Pour FIXED, ce maximum est affiché séparément.
 - Le pourcentage correspond aux flèches actives des volées validées. Le nombre de volées prévues est un attribut affiché, distinct de ce dénominateur.
 - Une séance hétérogène sépare ses configurations exactes. Les sommes globales sont descriptives. Les maximums et pourcentages sont contextualisés par groupe.
-- La progression D2 réutilise les `SessionSource`, `EndReading` et le graphe accepté par configuration exacte. La comparaison s’appuie sur ces mêmes résultats par configuration. Les mesures de groupement restent à valider côté cœur.
+- La progression D2 réutilise les `SessionSource`, `EndReading` et le graphe accepté par configuration exacte. La comparaison s’appuie sur ces mêmes résultats par configuration. Pour les groupements, les `EndScoringContext` de `SessionAnalysis.summary.ends` alimentent le moteur dans une série par configuration exacte et statut.
 
 ## Photos et données associées
 

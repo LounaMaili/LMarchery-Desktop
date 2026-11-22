@@ -16,8 +16,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -30,6 +33,8 @@ import com.lmarchery.core.model.session.ArrowImpact
 import com.lmarchery.core.model.session.EndStatus
 import com.lmarchery.core.model.target.TargetType
 import com.lmarchery.core.model.target.TargetZone
+import com.lmarchery.core.scoring.grouping.EndGrouping
+import com.lmarchery.core.scoring.grouping.GroupingMeasurements
 import java.util.Locale
 import kotlinx.coroutines.launch
 
@@ -38,14 +43,22 @@ private val cancelledInk = Color(0xffae3245)
 private val traceInk = Color(0xff6251a8)
 private val validatedInk = Color(0xff17634f)
 private val provisionalInk = Color(0xffa9681a)
+private val groupingInk = Color(0xff006c60)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun EndInspection(row: EndReading) {
+internal fun EndInspection(
+    row: EndReading,
+    grouping: EndGrouping? = null,
+    display: GroupingDisplay = GroupingDisplay(),
+    changeDisplay: ((GroupingDisplay) -> Unit)? = null,
+    updatingPolicy: Boolean = false,
+) {
     var selectedId by remember(row.end.uuid) { mutableStateOf(row.end.impacts.firstOrNull()?.uuid) }
     var showCancelled by remember(row.end.uuid) { mutableStateOf(true) }
     var showTraces by remember(row.end.uuid) { mutableStateOf(true) }
     var wideView by remember(row.end.uuid) { mutableStateOf(false) }
+    var showMeanRadius by remember(row.end.uuid) { mutableStateOf(false) }
     val cancellations = remember(row.end) { row.end.cancellations.associateBy { it.impactUuid } }
     val visible = remember(row.end, showCancelled) {
         row.end.impacts.filter { showCancelled || it.uuid !in cancellations }.sortedBy { it.index }
@@ -65,15 +78,29 @@ internal fun EndInspection(row: EndReading) {
                 Checkbox(showTraces, { showTraces = it })
                 Text("Traces de la flèche sélectionnée")
             }
+            if (grouping?.normalized?.dispersion != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(showMeanRadius, { showMeanRadius = it })
+                    Text("Tracer le rayon moyen")
+                }
+            }
         }
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             TargetPlot(row.configuration.targetType, visible, cancellations.keys, selected?.uuid, showTraces, extent,
-                Modifier.widthIn(max = 420.dp).fillMaxWidth().aspectRatio(1f)) { selectedId = it }
+                Modifier.widthIn(max = 420.dp).fillMaxWidth().aspectRatio(1f),
+                grouping = grouping?.normalized, showMeanRadius = showMeanRadius) { selectedId = it }
         }
         Text("Point numéroté : position actuelle · Croix rouge : annulé · Pointillé violet : repositionnement",
             style = MaterialTheme.typography.bodySmall)
         Text("Centre (0, 0) · bord de rayon 1 · x vers la droite, y vers le bas",
             style = MaterialTheme.typography.bodySmall)
+        grouping?.normalized?.center?.let { center ->
+            val outsideFrame = kotlin.math.abs(center.x) > extent || kotlin.math.abs(center.y) > extent
+            Text(if (outsideFrame) "Centre moyen hors cadre. Ses coordonnées figurent dans les mesures."
+                else "Losange vert · centre moyen. Trait pointillé · décalage depuis le centre du blason." +
+                    if (showMeanRadius && grouping.normalized.dispersion != null) " Cercle pointillé · rayon moyen." else "",
+                style = MaterialTheme.typography.bodySmall)
+        }
         TextButton(onClick = { wideView = !wideView }) {
             Text(if (wideView) "Recentrer sur le blason" else "Élargir la vue (rayon 2)")
         }
@@ -92,6 +119,13 @@ internal fun EndInspection(row: EndReading) {
         } == true) Text("Certaines traces sortent du cadre ; leurs coordonnées restent consultables dans l’historique.",
             style = MaterialTheme.typography.bodySmall)
         selected?.let { ImpactRow(it, cancellations[it.uuid]) }
+        if (changeDisplay != null) {
+            HorizontalDivider()
+            Text("Mesures du groupement", style = MaterialTheme.typography.titleMedium)
+            GroupingControls(display, changeDisplay, updatingPolicy)
+            if (grouping == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else GroupingDetails(grouping, display.unit)
+        }
     }
 }
 
@@ -104,6 +138,8 @@ internal fun TargetPlot(
     showTraces: Boolean,
     extent: Float,
     modifier: Modifier = Modifier,
+    grouping: GroupingMeasurements? = null,
+    showMeanRadius: Boolean = false,
     select: (String) -> Unit = {},
 ) {
     val measurer = rememberTextMeasurer()
@@ -129,6 +165,7 @@ internal fun TargetPlot(
             drawCircle(Color.DarkGray, target.innerTenRadiusNormalized * viewport.radius, center,
                 style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
         }
+        if (grouping != null) clipRect { drawGrouping(grouping, viewport, center, showMeanRadius) }
         val selected = impacts.find { it.uuid == selectedId }
         if (showTraces && selected != null) {
             selected.repositions.forEach { change ->
@@ -159,6 +196,38 @@ internal fun TargetPlot(
             }
         }
     }
+}
+
+private fun DrawScope.drawGrouping(
+    measurements: GroupingMeasurements,
+    viewport: TargetViewport,
+    targetCenter: Offset,
+    showMeanRadius: Boolean,
+) {
+    val mean = measurements.center ?: return
+    val projected = viewport.project(mean.x, mean.y) ?: return
+    val center = Offset(projected.x, projected.y)
+    val dash = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))
+    drawLine(Color.White, targetCenter, center, 4.dp.toPx())
+    drawLine(groupingInk, targetCenter, center, 2.dp.toPx(), pathEffect = dash)
+    if (showMeanRadius) {
+        val pixels = measurements.dispersion?.meanRadius?.times(viewport.radius)
+        // A radius spanning more than this viewport cannot intersect the visible frame.
+        if (pixels != null && pixels > 0.0 && pixels <= size.maxDimension * 2.0) {
+            drawCircle(Color.White, pixels.toFloat(), center, style = Stroke(4.dp.toPx()))
+            drawCircle(groupingInk, pixels.toFloat(), center, style = Stroke(2.dp.toPx(), pathEffect = dash))
+        }
+    }
+    val arm = 20.dp.toPx()
+    val diamond = Path().apply {
+        moveTo(center.x, center.y - arm)
+        lineTo(center.x + arm, center.y)
+        lineTo(center.x, center.y + arm)
+        lineTo(center.x - arm, center.y)
+        close()
+    }
+    drawPath(diamond, Color.White, style = Stroke(5.dp.toPx()))
+    drawPath(diamond, groupingInk, style = Stroke(2.5.dp.toPx()))
 }
 
 internal fun TargetZone.displayColor(): Color {

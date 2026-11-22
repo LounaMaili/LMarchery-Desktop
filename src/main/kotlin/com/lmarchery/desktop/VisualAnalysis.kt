@@ -23,6 +23,11 @@ internal class TargetViewport(val width: Float, val height: Float, val extent: F
         return PlotPoint(center.x + point.x * radius, center.y + point.y * radius)
     }
 
+    fun project(x: Double, y: Double): PlotPoint? {
+        if (abs(x) > extent || abs(y) > extent) return null
+        return PlotPoint((center.x + x * radius).toFloat(), (center.y + y * radius).toFloat())
+    }
+
     /** Stable cycling makes coincident impacts individually selectable; the list is also keyboard accessible. */
     fun pick(impacts: List<ArrowImpact>, at: PlotPoint, tolerance: Float, selected: String?): String? {
         require(tolerance.isFinite() && tolerance >= 0)

@@ -48,6 +48,23 @@ de rôle. La consultation ne modifie ni coordonnées ni scores.
 
 Le détail du contrat et des limites est dans l'[ADR D2](docs/adr/001-vues-analyse-d2.md).
 
+### Centrage et dispersion
+
+Le losange vert indique le centre moyen des impacts retenus. Le trait depuis
+le centre du blason montre le décalage. **Tracer le rayon moyen** ajoute un
+cercle pointillé. Les impacts, corrections et annulations restent consultables
+depuis le blason et la liste de flèches.
+
+Dans **Mesures du groupement**, le bouton **M actifs inclus** bascule le filtre
+sur les décisions finales M. Les annulations sont toujours écartées des calculs.
+Le menu **Unités** permet de lire les valeurs en rayons de blason, cm ou mm.
+Les valeurs physiques se rapportent au blason nominal. Le panneau garde les
+valeurs hors cadre. Le symbole « — » indique une mesure indisponible, comme
+la dispersion d’une volée à une seule flèche.
+
+Dans **Progression des groupements**, choisir la série par configuration et
+statut, puis la mesure. Chaque carte indique l’effectif et ouvre la volée.
+Voir [ADR 005](docs/adr/005-integration-groupements-d2d.md).
 
 ## Comparer des séances
 
@@ -59,6 +76,11 @@ archive et les boutons **Changer** choisissent les deux séances. Le bouton
 contient au moins deux séances. L’écran affiche les groupes qui partagent une configuration
 exacte, les volumes, les scores validés, les moyennes et les pourcentages avec
 leurs plafonds. Une barre de progression ouvre la volée d’origine.
+
+**Comparaison des groupements** aligne les volées par index pour chaque
+configuration et statut communs. Les deux séances partagent l’unité, le
+filtre M et l’échelle de la mesure affichée. Pour ouvrir la volée d’origine,
+cliquer sur la carte A ou B, puis utiliser **Revenir à la comparaison**.
 
 Les autres configurations restent identifiables sur chaque séance. Voir le
 [contrat de comparaison](docs/adr/002-comparaison-seances-d2b.md) et la
