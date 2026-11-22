@@ -1,6 +1,6 @@
 # Architecture initiale — LMarchery Desktop
 
-**Statut D1 / premier lot D2.** Lecteur et statistiques de séance disponibles sur Fedora ; blasons, traces et progression intégrés au Desktop. Les phases Photo et Live restent à l’étude.
+**Statut D1 / D2b.** Le lecteur Desktop présente les blasons, les traces, la progression et la comparaison de deux séances d’une même archive. Les phases Photo et Live restent à l’étude.
 
 ## Objectif produit
 
@@ -22,6 +22,13 @@ par configuration. Les totaux et pourcentages proviennent toujours du cœur part
 Les tests de rendu Compose s'exécutent hors écran, sans ajout de bibliothèque.
 Voir [ADR 001](adr/001-vues-analyse-d2.md) pour le cadrage, les dénominateurs et les
 limites de l'historique.
+
+`SessionComparison.kt` associe les groupes du moteur par configuration exacte.
+`ComparisonScreen.kt` affiche la portée et les dénominateurs des résultats, puis
+aligne les deux progressions par index. Les actions ouvrent la séance ou la
+volée d’origine. Voir [ADR 002](adr/002-comparaison-seances-d2b.md).
+Les groupements et la dispersion font l’objet d’une
+[proposition pour le cœur partagé](adr/003-proposition-groupements-dispersion.md).
 
 ## Cœur partagé et reproductibilité
 
@@ -52,7 +59,7 @@ D1 présente score, volées et flèches actives par statut, moyennes par flèche
 - En FREE, la capacité correspond au maximum des flèches actives présentes dans la portée. Pour FIXED, ce maximum est affiché séparément.
 - Le pourcentage correspond aux flèches actives des volées validées. Le nombre de volées prévues est un attribut affiché, distinct de ce dénominateur.
 - Une séance hétérogène sépare ses configurations exactes. Les sommes globales sont descriptives. Les maximums et pourcentages sont contextualisés par groupe.
-- La progression D2 réutilise les `SessionSource`, `EndReading` et le graphe accepté par configuration exacte. Les comparaisons entre séances et les mesures de groupement restent à définir et valider.
+- La progression D2 réutilise les `SessionSource`, `EndReading` et le graphe accepté par configuration exacte. La comparaison s’appuie sur ces mêmes résultats par configuration. Les mesures de groupement restent à valider côté cœur.
 
 ## Photos et données associées
 

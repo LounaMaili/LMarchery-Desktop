@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -220,22 +221,7 @@ internal fun ProgressPanel(analysis: SessionAnalysis, selectEnd: (String) -> Uni
                 }
             }
         }
-        if (endStrip.canScrollForward || endStrip.canScrollBackward) {
-            val scope = rememberCoroutineScope()
-            fun scrollTo(index: Int) {
-                scope.launch { endStrip.scrollToItem(index.coerceIn(0, ends.lastIndex)) }
-            }
-            fun page(direction: Int) {
-                val step = (endStrip.layoutInfo.visibleItemsInfo.size - 1).coerceAtLeast(1)
-                scrollTo(endStrip.firstVisibleItemIndex + direction * step)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(enabled = endStrip.canScrollBackward, onClick = { scrollTo(0) }) { Text("Début") }
-                TextButton(enabled = endStrip.canScrollBackward, onClick = { page(-1) }) { Text("Précédentes") }
-                TextButton(enabled = endStrip.canScrollForward, onClick = { page(1) }) { Text("Suivantes") }
-                TextButton(enabled = endStrip.canScrollForward, onClick = { scrollTo(ends.lastIndex) }) { Text("Fin") }
-            }
-        }
+        ProgressionNavigation(endStrip, ends.lastIndex)
         Text("— : aucune flèche active ; les volées vides ne deviennent pas un score à 0 %.",
             style = MaterialTheme.typography.bodySmall)
         HorizontalDivider()
@@ -251,6 +237,26 @@ internal fun ProgressPanel(analysis: SessionAnalysis, selectEnd: (String) -> Uni
                 }
                 Text(bucket.count.toString(), Modifier.widthIn(min = 30.dp))
             }
+        }
+    }
+}
+
+@Composable
+internal fun ProgressionNavigation(state: LazyListState, lastIndex: Int) {
+    if (state.canScrollForward || state.canScrollBackward) {
+        val scope = rememberCoroutineScope()
+        fun scrollTo(index: Int) {
+            scope.launch { state.scrollToItem(index.coerceIn(0, lastIndex)) }
+        }
+        fun page(direction: Int) {
+            val step = (state.layoutInfo.visibleItemsInfo.size - 1).coerceAtLeast(1)
+            scrollTo(state.firstVisibleItemIndex + direction * step)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(enabled = state.canScrollBackward, onClick = { scrollTo(0) }) { Text("Début") }
+            TextButton(enabled = state.canScrollBackward, onClick = { page(-1) }) { Text("Précédentes") }
+            TextButton(enabled = state.canScrollForward, onClick = { page(1) }) { Text("Suivantes") }
+            TextButton(enabled = state.canScrollForward, onClick = { scrollTo(lastIndex) }) { Text("Fin") }
         }
     }
 }
