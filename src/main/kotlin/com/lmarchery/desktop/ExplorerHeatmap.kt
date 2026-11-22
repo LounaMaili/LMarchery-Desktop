@@ -79,6 +79,7 @@ internal class HeatmapField(val spatial: SpatialDistribution, metric: HeatmapMet
 }
 
 internal data class HeatmapCellIndex(val column: Int, val row: Int)
+internal data class HeatmapSelectionKey(val scope: ExplorerScope, val slot: ArchiveSlot, val resolution: Int)
 
 private fun TargetViewport.heatmapBounds() = Rect(
     center.x - radius, center.y - radius, center.x + radius, center.y + radius,
@@ -100,12 +101,14 @@ internal fun HeatmapPlot(
     maximum: Double,
     palette: HeatmapPalette,
     extent: Float,
+    cellIndex: HeatmapCellIndex?,
+    selectCell: (HeatmapCellIndex?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var cellIndex by remember(field.spatial) { mutableStateOf<HeatmapCellIndex?>(null) }
     val grid = field.grid
     val focusRequester = remember { FocusRequester() }
     val paletteState = rememberUpdatedState(palette)
+    val selectionCallback = rememberUpdatedState(selectCell)
     val selected = cellIndex.takeIf { mode.showCells }
     val focusAndSelection = if (mode.showCells) Modifier
         .onKeyEvent { event ->
@@ -118,8 +121,8 @@ internal fun HeatmapPlot(
                 else -> return@onKeyEvent false
             }
             val current = cellIndex ?: HeatmapCellIndex(grid.columns / 2, grid.rows / 2)
-            cellIndex = HeatmapCellIndex((current.column + dx).coerceIn(0, grid.columns - 1),
-                (current.row + dy).coerceIn(0, grid.rows - 1))
+            selectCell(HeatmapCellIndex((current.column + dx).coerceIn(0, grid.columns - 1),
+                (current.row + dy).coerceIn(0, grid.rows - 1)))
             true
         }
         .focusRequester(focusRequester)
@@ -128,8 +131,9 @@ internal fun HeatmapPlot(
             detectTapGestures { at ->
                 if (size.width > 0 && size.height > 0) {
                     val viewport = TargetViewport(size.width.toFloat(), size.height.toFloat(), extent)
-                    cellIndex = cellAt(viewport.heatmapBounds(), grid, at)
-                    if (cellIndex != null) focusRequester.requestFocus()
+                    val index = cellAt(viewport.heatmapBounds(), grid, at)
+                    selectionCallback.value(index)
+                    if (index != null) focusRequester.requestFocus()
                 }
             }
         } else Modifier

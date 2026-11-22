@@ -226,23 +226,25 @@ Générer les deux archives synthétiques de D2c et relever leurs empreintes.
 Utiliser les deux archives synthétiques de D2c et relever leurs empreintes.
 
 1. Cocher la première volée de la séance mixte A et celle de la séance au
-   même UUID B. Analyser puis ouvrir **Statistiques globales et carte**.
-   Vérifier les deux provenances, le recoupement divergent et la portée
-   classique validée. A a trois impacts retenus, dont un hors blason. B
+   même UUID B. Après **Analyser**, vérifier le recoupement divergent dans
+   **Volées**. Ouvrir **Heatmaps** et vérifier les deux provenances ainsi
+   que la portée classique validée. A a trois impacts retenus, dont un hors blason. B
    en a deux, tous dans le blason.
 2. Basculer entre impacts, heatmap et superposition. Vérifier la légende
    commune, la palette et la lecture d’une cellule, y compris au clavier.
    Une cellule avec un impact représente environ 33,33 % dans A et 50 %
    dans B. Vérifier les grilles 8, 16, 32 et 64 et la note sur la densité
    des cellules de bord.
-3. Vérifier les répartitions par axe et secteur, les totaux intérieur et
+3. Dans **Statistiques**, vérifier les répartitions par axe et secteur, les totaux intérieur et
    extérieur, les unités et les deux blocs de mesures. Revenir à la
    sélection pour exclure les M, puis analyser. A passe à deux impacts
    retenus, tous à l’intérieur. Sélectionner plusieurs volées compatibles
    pour distinguer diamètre global et moyenne des diamètres.
 4. Vérifier une portée avec une seule archive, puis une volée sans impact.
    À 810 × 520, les cartes A et B d’une portée commune se parcourent
-   verticalement. Revenir à la progression et ouvrir la volée d’origine
+   verticalement. Sélectionner une cellule différente par carte et vérifier leur
+   conservation dans les deux sens du redimensionnement. Une autre résolution
+   ou série part de sa propre sélection. Revenir à **Volées** et ouvrir la volée d’origine
    de chaque archive.
 5. Vérifier les empreintes après consultation. Distinguer le rendu Compose
    automatisé, la recette Fedora et la CI Linux/Windows. La recette
@@ -255,9 +257,9 @@ les empreintes de `build/demo/d2-recette.lmarchery.json` et de
 `build/demo/d2c-archive-b.lmarchery.json` avant et après la recette.
 
 1. Sélectionner la volée #1 de la séance mixte A, puis la volée #1 de la
-   séance au même UUID dans B. Dans **Statistiques globales**, descendre
-   à **Répartition par zones du blason**. Vérifier une échelle commune,
-   les deux provenances et le diagnostic de recoupement.
+   séance au même UUID dans B. Vérifier le diagnostic de recoupement
+   dans **Volées**, puis ouvrir **Zones**. Vérifier l’échelle commune
+   et les deux provenances.
 2. En zone 8, vérifier un impact de chaque côté, soit 33,333 % dans A et
    50 % dans B. **Hors blason** affiche un impact dans A et zéro dans B.
    Le X de A et de B figure dans leur zone centrale. En excluant les M

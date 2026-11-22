@@ -90,7 +90,9 @@ Les autres configurations restent identifiables sur chaque séance. Voir le
 
 Ouvrir **Explorer les statistiques** dans la colonne des séances. Filtrer
 par date de séance (AAAA-MM-JJ), configuration et statut. Une date vide
-laisse la borne ouverte. Cocher une séance complète, ouvrir **Choisir les
+laisse la borne ouverte. Le filtre identifie les configurations homonymes
+par des variantes. **Profil et édition** donne l’identifiant archivé.
+Cocher une séance complète, ouvrir **Choisir les
 volées** pour une sélection précise ou sélectionner toutes les séances
 affichées. Le résumé donne les effectifs par archive avant de cliquer
 sur **Analyser**.
@@ -108,20 +110,21 @@ analysées. Voir [ADR 006](docs/adr/006-explorateur-statistique-d2e.md).
 
 ### Statistiques globales et heatmap
 
-Après **Analyser**, ouvrir **Statistiques globales et carte**. Choisir la
-configuration et le statut. Le panneau distingue les mesures du nuage global
-et les moyennes par volée, avec les effectifs de chacun. **Progression par
-volée** permet de retrouver les cartes et d’ouvrir leurs volées.
+Après **Analyser**, choisir la configuration et le statut. L’onglet
+**Statistiques** présente les mesures du nuage global, les moyennes par
+volée, leurs effectifs et les répartitions directionnelles. L’onglet
+**Volées** permet de retrouver la progression et d’ouvrir les volées d’origine.
 
-Choisir les impacts, les cellules ou les deux. La carte propose des grilles de
+Dans **Heatmaps**, choisir les impacts, les cellules ou les deux. La carte propose des grilles de
 8 à 64 cellules par axe et trois métriques : comptage, pourcentage par archive
 et densité par rayon de blason carré. Pour deux portées compatibles, la même
-légende s’applique aux deux cartes. Les répartitions directionnelles indiquent
-aussi les impacts hors blason. Voir [ADR 007](docs/adr/007-statistiques-globales-heatmaps-d2f.md).
+légende s’applique aux deux cartes. La sélection d’une cellule est conservée
+au redimensionnement, séparément pour chaque archive, série et grille du résultat.
+Voir [ADR 007](docs/adr/007-statistiques-globales-heatmaps-d2f.md).
 
 ### Répartition par zones du blason
 
-En bas des **Statistiques globales**, l’histogramme et le tableau affichent les
+Dans l’onglet **Zones**, l’histogramme et le tableau affichent les
 anneaux du profil exact, dans l’ordre du centre au bord, et le hors blason.
 Les archives compatibles partagent l’échelle des effectifs et chaque
 pourcentage conserve son propre dénominateur. Le X géométrique, s’il existe,

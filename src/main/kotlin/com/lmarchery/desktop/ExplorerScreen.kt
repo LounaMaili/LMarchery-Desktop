@@ -7,8 +7,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollbarAdapter
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -40,18 +42,27 @@ internal class ExplorerViewState {
     var selections by mutableStateOf(emptyMap<ExplorerSession, ExplorerEndSelection>())
     var applied by mutableStateOf<AppliedExploration?>(null)
     var showingResults by mutableStateOf(false)
-    var showingGlobal by mutableStateOf(false)
+    var resultPage by mutableStateOf(ExplorerResultPage.ENDS)
     var seriesIndex by mutableIntStateOf(0)
     var measure by mutableStateOf(GroupingMeasure.CENTER_DISTANCE)
     var heatmapResolution by mutableIntStateOf(DEFAULT_HEATMAP_RESOLUTION)
     var heatmapMode by mutableStateOf(HeatmapMode.BOTH)
     var heatmapMetric by mutableStateOf(HeatmapMetric.COUNT)
     var heatmapPalette by mutableStateOf(HeatmapPalette.BLUE)
+    var heatmapWideView by mutableStateOf(false)
     var failure by mutableStateOf<String?>(null)
 }
 
 internal class AppliedExploration(val query: ExplorerQuery, val result: ExplorerAnalysis, initialGrid: ExplorerSpatialGrids) {
     val spatialByResolution = mutableStateMapOf(DEFAULT_HEATMAP_RESOLUTION to initialGrid)
+    val heatmapCells = mutableStateMapOf<HeatmapSelectionKey, HeatmapCellIndex>()
+}
+
+internal enum class ExplorerResultPage(val label: String) {
+    ENDS("Volées"),
+    STATISTICS("Statistiques"),
+    HEATMAP("Heatmaps"),
+    ZONES("Zones"),
 }
 
 internal fun parseExplorerPeriod(start: String, end: String): Result<ExplorerPeriod> = runCatching {
@@ -73,31 +84,52 @@ internal fun ExplorerScreen(
         if (state.catalog == null) state.catalog = withContext(Dispatchers.Default) { ExplorerCatalog(primary, secondary) }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
-        Text("Explorateur statistique", style = MaterialTheme.typography.headlineMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Explorateur statistique", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+            if (state.showingResults && state.applied != null) {
+                TextButton(onClick = { state.showingResults = false }) { Text("Modifier la sélection") }
+            }
+        }
         Spacer(Modifier.height(8.dp))
         val catalog = state.catalog
         if (catalog == null) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
         } else {
+            val labels = remember(catalog) { configurationLabels(catalog.configurations) }
             val applied = state.applied
             if (state.showingResults && applied != null) {
-                if (state.showingGlobal && applied.result.series.isNotEmpty()) {
-                    ExplorerGlobalResults(applied, state)
-                } else {
-                    ExplorerResults(applied, state) { row ->
-                        openEnd(row.origin, state.display.copy(missPolicy = applied.query.missPolicy))
+                val hasSeries = applied.result.series.isNotEmpty()
+                if (hasSeries) ExplorerResultTabs(state)
+                key(applied, state.resultPage) {
+                    if (hasSeries && state.resultPage != ExplorerResultPage.ENDS) {
+                        ExplorerGlobalResults(applied, state, labels)
+                    } else {
+                        ExplorerResults(applied, state, labels) { row ->
+                            openEnd(row.origin, state.display.copy(missPolicy = applied.query.missPolicy))
+                        }
                     }
                 }
             } else {
-                ExplorerSelectionScreen(catalog, state)
+                ExplorerSelectionScreen(catalog, state, labels)
             }
         }
     }
 }
 
+@Composable
+private fun ExplorerResultTabs(state: ExplorerViewState) {
+    TabRow(selectedTabIndex = state.resultPage.ordinal) {
+        ExplorerResultPage.entries.forEach { page ->
+            Tab(selected = state.resultPage == page, onClick = { state.resultPage = page },
+                text = { Text(page.label, maxLines = 1) })
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ExplorerSelectionScreen(catalog: ExplorerCatalog, state: ExplorerViewState) {
+private fun ExplorerSelectionScreen(catalog: ExplorerCatalog, state: ExplorerViewState, labels: Map<EndConfiguration, String>) {
     val scope = rememberCoroutineScope()
     var computing by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ExplorerSession?>(null) }
@@ -127,9 +159,12 @@ private fun ExplorerSelectionScreen(catalog: ExplorerCatalog, state: ExplorerVie
                     }
                     Text(if (period == null) "Saisissez des dates AAAA-MM-JJ dans l’ordre chronologique."
                         else "Dates de séance incluses · une borne vide est ouverte.", style = MaterialTheme.typography.bodySmall)
-                    GroupingChoice("Configuration", listOf(null) + catalog.configurations, state.configuration, {
-                        it?.let { config -> "${config.shortLabel()} · ${config.editionLabel()}" } ?: "Toutes, par séries séparées"
-                    }, enabled = !computing) { state.configuration = it }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GroupingChoice("Configuration", listOf(null) + catalog.configurations, state.configuration, {
+                            it?.let(labels::getValue) ?: "Toutes, par séries séparées"
+                        }, enabled = !computing) { state.configuration = it }
+                        state.configuration?.let { ConfigurationProfileDetails(it, labels.getValue(it)) }
+                    }
                     GroupingChoice("Statut", listOf(null) + EndStatus.entries, state.status,
                         { it?.label() ?: "Tous, par séries séparées" }, enabled = !computing) { state.status = it }
                     GroupingControls(state.display, { state.display = it }, computing)
@@ -257,7 +292,12 @@ private fun ExplorerEndPicker(
 }
 
 @Composable
-private fun ExplorerResults(applied: AppliedExploration, state: ExplorerViewState, openEnd: (ExplorerRow) -> Unit) {
+private fun ExplorerResults(
+    applied: AppliedExploration,
+    state: ExplorerViewState,
+    labels: Map<EndConfiguration, String>,
+    openEnd: (ExplorerRow) -> Unit,
+) {
     val analysis = applied.result
     val list = rememberLazyListState()
     var inspected by remember { mutableStateOf<ExplorerRow?>(null) }
@@ -285,12 +325,6 @@ private fun ExplorerResults(applied: AppliedExploration, state: ExplorerViewStat
                         val first = rows.first().origin.session
                         Text("${first.provenance()} · ${rows.distinctBy { it.origin.session }.size} séance(s) · ${rows.size} volée(s)")
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { state.showingResults = false }) { Text("Modifier la sélection") }
-                        if (series != null) {
-                            TextButton(onClick = { state.showingGlobal = true }) { Text("Statistiques globales et carte") }
-                        }
-                    }
                 }
             }
             analysis.overlap?.let { overlap ->
@@ -300,9 +334,7 @@ private fun ExplorerResults(applied: AppliedExploration, state: ExplorerViewStat
                 item {
                     Panel {
                         Text("Progression des mesures par volée", style = MaterialTheme.typography.titleMedium)
-                        GroupingChoice("Configuration et statut", analysis.series.indices.toList(), state.seriesIndex,
-                            { analysis.series[it].scope.label() }) { state.seriesIndex = it }
-                        Text(series.scope.configuration.editionLabel(), style = MaterialTheme.typography.bodySmall)
+                        ExplorerSeriesChoice(analysis, series, state, labels)
                         GroupingChoice("Mesure", GroupingMeasure.entries, state.measure, { it.label }) { state.measure = it }
                         GroupingChoice("Unités", GroupingUnit.entries, unit, { it.label }) {
                             state.display = state.display.copy(unit = it)
@@ -401,7 +433,41 @@ private fun ExplorerMeasureDialog(row: ExplorerRow, overlap: ExplorerEndOverlap?
 
 private fun ExplorerSession.key() = "${slot.name}/${entry.header.uuid}"
 internal fun ExplorerSession.provenance() = "${slot.label} · ${archive.filename} · JSON V${archive.version}"
-internal fun ExplorerScope.label() = "${configuration.shortLabel()} · ${status.label()}"
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ExplorerSeriesChoice(
+    analysis: ExplorerAnalysis,
+    series: ExplorerSeries,
+    state: ExplorerViewState,
+    labels: Map<EndConfiguration, String>,
+) {
+    fun describe(scope: ExplorerScope) = "${labels.getValue(scope.configuration)} · ${scope.status.label()}"
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.Center) {
+        if (analysis.series.size > 1) {
+            GroupingChoice("Configuration et statut", analysis.series.indices.toList(), state.seriesIndex,
+                { describe(analysis.series[it].scope) }) { state.seriesIndex = it }
+        } else Text(describe(series.scope), Modifier.align(Alignment.CenterVertically))
+        ConfigurationProfileDetails(series.scope.configuration, labels.getValue(series.scope.configuration))
+    }
+}
+
+@Composable
+private fun ConfigurationProfileDetails(configuration: EndConfiguration, label: String) {
+    var expanded by remember(configuration) { mutableStateOf(false) }
+    TextButton(onClick = { expanded = true }) { Text("Profil et édition") }
+    if (expanded) AlertDialog(
+        onDismissRequest = { expanded = false },
+        title = { Text("Profil et édition") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(label)
+                Text(configuration.editionLabel())
+                Text("Diamètre du blason · ${configuration.targetType.diameterCm} cm")
+            }
+        },
+        confirmButton = { TextButton(onClick = { expanded = false }) { Text("Fermer") } },
+    )
+}
 
 private fun ExplorerEndOverlap.label() = when (this) {
     ExplorerEndOverlap.IDENTICAL -> "Volée identique dans les deux archives"
