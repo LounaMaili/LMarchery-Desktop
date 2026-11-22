@@ -85,3 +85,23 @@ cliquer sur la carte A ou B, puis utiliser **Revenir à la comparaison**.
 Les autres configurations restent identifiables sur chaque séance. Voir le
 [contrat de comparaison](docs/adr/002-comparaison-seances-d2b.md) et la
 [recette entre deux archives synthétiques](docs/validation-desktop.md#recette-d2c).
+
+## Explorer les statistiques
+
+Ouvrir **Explorer les statistiques** dans la colonne des séances. Filtrer
+par date de séance (AAAA-MM-JJ), configuration et statut. Une date vide
+laisse la borne ouverte. Cocher une séance complète, ouvrir **Choisir les
+volées** pour une sélection précise ou sélectionner toutes les séances
+affichées. Le résumé donne les effectifs par archive avant de cliquer
+sur **Analyser**.
+
+Les résultats gardent la configuration et le statut de chaque série, et
+présentent les archives séparément. Choisir une mesure de centrage ou de
+dispersion et cliquer sur une carte pour consulter son effectif, son score
+actif et ses mesures. **Ouvrir la volée d’origine** donne accès au blason et à
+l’historique. **Revenir à l’explorateur** retrouve le calcul courant.
+
+Le filtre M concerne les groupements. Les cartes indiquent les mesures absentes
+par « — ». **Provenance et recoupements** signale les identifiants communs,
+les contenus divergents et les cas indéterminés lorsque deux archives sont
+analysées. Voir [ADR 006](docs/adr/006-explorateur-statistique-d2e.md).

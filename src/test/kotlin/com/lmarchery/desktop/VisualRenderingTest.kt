@@ -10,11 +10,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Density
+import com.lmarchery.core.export.ArchiveV4JsonCodec
 import com.lmarchery.core.model.target.TargetZone
 import com.lmarchery.core.scoring.fixtures.ClassicTargetFixtures
 import com.lmarchery.core.scoring.grouping.GroupingMissPolicy.INCLUDE_MISSES
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
+import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayInputStream
 import java.nio.file.Files
 import java.nio.file.Path
@@ -184,6 +188,42 @@ class VisualRenderingTest {
             assertEquals(ComparisonSeat.A to id, selected)
             tap(scene, 64f, 405f)
             assertEquals(ComparisonSeat.B to id, selected)
+        } finally { scene.close() }
+    }
+
+    @Test fun `explorer runs only on request and opens the selected archived end`(@TempDir temporary: Path): Unit = runBlocking {
+        val document = recipeArchive()
+        val bytes = ArchiveV4JsonCodec().encode(document)
+        val path = Files.write(temporary.resolve("explorer-test.lmarchery.json"), bytes)
+        val archive = assertIs<OpenArchiveResult.Opened>(ArchiveReader().open(path)).archive
+        val catalog = ExplorerCatalog(archive, null)
+        val session = catalog.sessions.single { it.entry.header.uuid == document.sessions.first().uuid }
+        val end = session.ends[1]
+        val state = ExplorerViewState().apply {
+            this.catalog = catalog
+            selections = mapOf(session to ExplorerEndSelection.Individual(setOf(end.end.uuid)))
+        }
+        var opened: ExplorerEnd? = null
+        val scene = ImageComposeScene(900, 960, Density(1f), coroutineContext = coroutineContext) {
+            DesktopTheme { ExplorerScreen(archive, null, state) { row, _ -> opened = row } }
+        }
+        try {
+            render(scene, "explorateur-selection")
+            assertNull(state.applied)
+            tap(scene, 85f, 514f)
+            withTimeout(10_000L) {
+                while (state.applied == null) {
+                    delay(10)
+                    frame(scene).close()
+                }
+            }
+            render(scene, "explorateur-resultats")
+            assertSame(end, state.applied?.result?.series?.single()?.rows?.single()?.origin)
+            tap(scene, 90f, 730f)
+            render(scene, "explorateur-mesure")
+            tap(scene, 260f, 380f)
+            assertSame(end, opened)
+            assertContentEquals(bytes, Files.readAllBytes(path))
         } finally { scene.close() }
     }
 

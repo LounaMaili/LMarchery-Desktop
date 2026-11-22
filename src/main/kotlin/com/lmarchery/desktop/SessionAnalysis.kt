@@ -35,6 +35,9 @@ internal sealed interface SessionSource {
         override val header = with(session) {
             SessionHeader(uuid, title, date, status, plannedEndCount, locationName, notes, bowUuid, arrowSetUuid)
         }
+        val configuration get() = with(session) {
+            EndConfiguration(targetType, profile.regulatoryEdition, distanceM, arrowCountMode, arrowCountPerEnd, isIndoor, scoringMode)
+        }
     }
 
     data class Configured(val session: ConfiguredSession) : SessionSource {
@@ -79,8 +82,7 @@ internal fun analyzeSession(source: SessionSource): SessionAnalysis = when (sour
     is SessionSource.Legacy -> {
         val session = source.session
         // An explicit homogeneous contract can scope a calculation. It supplies no per-end capture or provenance.
-        val configuration = EndConfiguration(session.targetType, source.profile.regulatoryEdition, session.distanceM,
-            session.arrowCountMode, session.arrowCountPerEnd, session.isIndoor, session.scoringMode)
+        val configuration = source.configuration
         val summary = summarizeConfiguredEnds(session.ends.map { end ->
             EndScoringContext(end, EndConfigurationBinding(end.uuid, configuration))
         })

@@ -1,6 +1,6 @@
 # Architecture initiale — LMarchery Desktop
 
-**Statut D1 / D2d.** Le lecteur Desktop présente les blasons, les traces, la progression et la comparaison de deux séances, dans une archive ou entre deux archives. Les vues de groupement consomment le moteur JVM partagé. Les phases Photo et Live restent à l’étude.
+**Statut D1 / D2e.** Le lecteur Desktop présente les blasons, les traces, la progression, les comparaisons et les sélections historiques. Les vues de groupement consomment le moteur JVM partagé. Les phases Photo et Live restent à l’étude.
 
 ## Objectif produit
 
@@ -34,6 +34,11 @@ l’identité des séances et les effets d’une erreur de chargement.
 son archive. `GroupingPanels.kt` affiche les mesures, les effectifs et les
 progressions sur une échelle commune en comparaison. Voir
 [ADR 005](adr/005-integration-groupements-d2d.md).
+
+`StatisticsExplorer.kt` projette les volées sélectionnées à partir de leur
+provenance et des agrégats du cœur. `ExplorerScreen.kt` conserve séparément
+les critères en préparation et le dernier résultat. Voir
+[ADR 006](adr/006-explorateur-statistique-d2e.md).
 
 ## Cœur partagé et reproductibilité
 
