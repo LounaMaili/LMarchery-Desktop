@@ -1,6 +1,6 @@
 # Architecture initiale — LMarchery Desktop
 
-**Statut D1 / D2f.** Le lecteur Desktop présente les blasons, les traces, la progression, les comparaisons et les sélections historiques. Les vues de groupement consomment le moteur JVM partagé. Les phases Photo et Live restent à l’étude.
+**Statut D1 / D2g.** Le lecteur Desktop présente les blasons, les traces, la progression, les comparaisons et les sélections historiques. Les vues de groupement consomment le moteur JVM partagé. Les phases Photo et Live restent à l’étude.
 
 ## Objectif produit
 
@@ -47,10 +47,14 @@ métrique entre les archives compatibles. Les calculs sont déclenchés sur
 demande, en dehors du fil d’affichage. Voir
 [ADR 007](adr/007-statistiques-globales-heatmaps-d2f.md).
 
+`ExplorerZoneDistribution.kt` affiche l’histogramme et le tableau par zone.
+Les effectifs et pourcentages proviennent du moteur pour chaque archive. Voir
+[ADR 008](adr/008-presentation-zones-blason-d2g.md).
+
 ## Cœur partagé et reproductibilité
 
 D1 part de la tête `a3d71d58c1ed83f3136f6cfadb8cd9230727ea86` de la [PR Desktop #1](https://github.com/LounaMaili/LMarchery-Desktop/pull/1). Le sous-module `shared/lmarchery` et `gradle/lmarchery-core.ref` fixent le cœur à
-[`ca851ec5e2adf06d10aee4c6c56bf6819d2a7687`](https://github.com/LounaMaili/LMarchery/commit/ca851ec5e2adf06d10aee4c6c56bf6819d2a7687), qui expose le groupement et les répartitions spatiales dans `core:scoring`.
+[`87f69eca7ffcd7996b89b35565679421cd8499ff`](https://github.com/LounaMaili/LMarchery/commit/87f69eca7ffcd7996b89b35565679421cd8499ff), qui expose le groupement, les répartitions spatiales et les effectifs par zone dans `core:scoring`.
 Gradle vérifie le commit et l’état des trois modules. Le build inclut leurs scripts et sources d’origine en JVM, écrit ses produits sous `build/shared` et inscrit le SHA dans la version des JAR. Le projet Desktop utilise ses propres paramètres Gradle. Les projets Android, Room, les manifests et le SDK restent hors du build. Une mise à niveau se fait en changeant ensemble la référence de sous-module et le fichier de contrôle, puis en relançant les tests croisés. Une publication Maven versionnée pourra remplacer la compilation locale si le cœur devient un artefact distribué.
 
 Le build D1 utilise le JDK Temurin 21, [Gradle 8.10.2](https://docs.gradle.org/8.10.2/userguide/compatibility.html), [Kotlin 2.0.21](https://github.com/JetBrains/kotlin/releases/tag/v2.0.21), [Compose Multiplatform 1.7.3](https://github.com/JetBrains/compose-multiplatform/releases/tag/v1.7.3), coroutines Swing 1.9.0 et Gson 2.13.2 hérité de l’export. Le wrapper garde le checksum de distribution. Compose utilise le paquet natif de l’hôte. Les formats RPM/DEB et MSI relèvent de la distribution sur leurs systèmes respectifs.

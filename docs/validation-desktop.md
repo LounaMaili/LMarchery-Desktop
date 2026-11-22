@@ -31,7 +31,7 @@ Le build ne dépend d'aucun dépôt Maven privé. La lecture d'archives fonction
 hors ligne ; le premier téléchargement des dépendances nécessite le réseau.
 
 `gradle/lmarchery-core.ref`, le gitlink et le HEAD du sous-module doivent désigner
-`ca851ec5e2adf06d10aee4c6c56bf6819d2a7687`. Les modifications des trois modules
+`87f69eca7ffcd7996b89b35565679421cd8499ff`. Les modifications des trois modules
 épinglés font échouer la configuration Gradle. Les produits vont dans
 `build/shared`, jamais dans le dépôt Android de travail.
 
@@ -247,3 +247,25 @@ Utiliser les deux archives synthétiques de D2c et relever leurs empreintes.
 5. Vérifier les empreintes après consultation. Distinguer le rendu Compose
    automatisé, la recette Fedora et la CI Linux/Windows. La recette
    interactive Windows et le paquet MSI restent différés.
+
+## Recette D2g
+
+Générer les archives synthétiques avec `./gradlew writeDemoArchive`. Relever
+les empreintes de `build/demo/d2-recette.lmarchery.json` et de
+`build/demo/d2c-archive-b.lmarchery.json` avant et après la recette.
+
+1. Sélectionner la volée #1 de la séance mixte A, puis la volée #1 de la
+   séance au même UUID dans B. Dans **Statistiques globales**, descendre
+   à **Répartition par zones du blason**. Vérifier une échelle commune,
+   les deux provenances et le diagnostic de recoupement.
+2. En zone 8, vérifier un impact de chaque côté, soit 33,333 % dans A et
+   50 % dans B. **Hors blason** affiche un impact dans A et zéro dans B.
+   Le X de A et de B figure dans leur zone centrale. En excluant les M
+   puis en relançant l’analyse, A passe à deux impacts et le hors blason à zéro.
+3. Analyser la volée poulies #2 de A, puis la #3 vide. Pour la #2, vérifier
+   le rayon du 10 à 0,05, l’annulation, l’impact en zone 9 et l’absence de X.
+   Pour la #3, vérifier les comptages nuls et les pourcentages « — ».
+   Le profil personnalisé de la recette présente uniquement les zones 42 et 3.
+4. À 810 × 520, vérifier la lisibilité des barres, des comptes et des
+   pourcentages A/B. Revenir à la progression et ouvrir la volée A pour
+   vérifier que la flèche corrigée présente toujours son score final 9.

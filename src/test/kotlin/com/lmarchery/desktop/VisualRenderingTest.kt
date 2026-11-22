@@ -1,6 +1,7 @@
 package com.lmarchery.desktop
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -299,6 +300,43 @@ class VisualRenderingTest {
             val image = render(stats, "heatmap-statistiques-globales")
             assertTrue((16..440).any { x -> (65..340).any { y -> image.getRGB(x, y) == 0xff132b2e.toInt() } })
         } finally { stats.close() }
+    }
+
+    @Test fun `zone histogram renders both archive bars on one scale at minimum width`(
+        @TempDir temporary: Path,
+    ): Unit = runBlocking {
+        val archive = recipeArchive()
+        val codec = ArchiveV4JsonCodec()
+        fun open(name: String, bytes: ByteArray) = assertIs<OpenArchiveResult.Opened>(
+            ArchiveReader().open(Files.write(temporary.resolve(name), bytes))).archive
+        val a = open("a-zones.json", codec.encode(archive))
+        val b = open("b-zones.json", codec.encode(crossArchive(archive)))
+        val catalog = ExplorerCatalog(a, b)
+        val mixed = catalog.sessions.single { it.entry.header.title.contains("mixte") }
+        val reference = catalog.sessions.single { it.entry.header.title.contains("comparaison") }
+        val other = catalog.sessions.single { it.entry.header.title.contains("autre contenu") }
+        val picks = mapOf(
+            mixed to ExplorerEndSelection.Individual(setOf(mixed.ends.first().end.uuid)),
+            reference to ExplorerEndSelection.Individual(reference.ends.take(2).map { it.end.uuid }.toSet()),
+            other to ExplorerEndSelection.WholeSession,
+        )
+        val series = exploreStatistics(catalog, ExplorerQuery(ExplorerFilters(), picks, INCLUDE_MISSES)).series.single()
+        val scene = ImageComposeScene(478, 520, Density(1f), coroutineContext = coroutineContext) {
+            DesktopTheme {
+                LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    explorerZoneItems(series)
+                }
+            }
+        }
+        try {
+            val image = render(scene, "zones-comparaison-minimum")
+            fun span(color: Int) = (0 until image.height).maxOf { y ->
+                (0 until image.width).count { x -> image.getRGB(x, y) == color }
+            }
+            val aSpan = span(0xff17604e.toInt())
+            val bSpan = span(0xff285e96.toInt())
+            assertTrue(bSpan > 40 && kotlin.math.abs(aSpan - 2 * bSpan) < 10, "barres A=$aSpan B=$bSpan")
+        } finally { scene.close() }
     }
 
     private var frameNanos = 0L

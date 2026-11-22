@@ -118,3 +118,11 @@ Choisir les impacts, les cellules ou les deux. La carte propose des grilles de
 et densité par rayon de blason carré. Pour deux portées compatibles, la même
 légende s’applique aux deux cartes. Les répartitions directionnelles indiquent
 aussi les impacts hors blason. Voir [ADR 007](docs/adr/007-statistiques-globales-heatmaps-d2f.md).
+
+### Répartition par zones du blason
+
+En bas des **Statistiques globales**, l’histogramme et le tableau affichent les
+anneaux du profil exact, dans l’ordre du centre au bord, et le hors blason.
+Les archives compatibles partagent l’échelle des effectifs et chaque
+pourcentage conserve son propre dénominateur. Le X géométrique, s’il existe,
+est compris dans la zone centrale. Voir l’[ADR 008](docs/adr/008-presentation-zones-blason-d2g.md).

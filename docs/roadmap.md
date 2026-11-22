@@ -25,8 +25,9 @@ l’inspection d’une volée, la progression des mesures et la comparaison des
 séries compatibles dans les deux parcours.
 D2e ajoute la sélection historique par volée, séance, période et configuration.
 D2f ajoute les mesures globales, les moyennes par volée, les heatmaps et les
-répartitions directionnelles à partir des API partagées. Les filtres météo et
-flèches physiques dépendent de futurs contrats partagés.
+répartitions directionnelles à partir des API partagées. D2g affiche la
+répartition par zones géométriques à partir du moteur partagé. Les filtres météo et flèches
+physiques dépendent de futurs contrats partagés.
 Qualifier le paquet Windows et la recette graphique séparément de la CI.
 
 Voir [ADR 001 — Vues D2](adr/001-vues-analyse-d2.md),
@@ -35,5 +36,6 @@ Voir [ADR 001 — Vues D2](adr/001-vues-analyse-d2.md),
 [ADR 004 — Comparaison d’archives](adr/004-comparaison-archives-d2c.md),
 [ADR 005 — Intégration des groupements](adr/005-integration-groupements-d2d.md),
 [ADR 006 — Explorateur statistique](adr/006-explorateur-statistique-d2e.md),
-[ADR 007 — Statistiques globales et heatmaps](adr/007-statistiques-globales-heatmaps-d2f.md)
+[ADR 007 — Statistiques globales et heatmaps](adr/007-statistiques-globales-heatmaps-d2f.md),
+[ADR 008 — Répartition par zones](adr/008-presentation-zones-blason-d2g.md)
 et [validation Desktop](validation-desktop.md).
