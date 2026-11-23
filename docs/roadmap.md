@@ -5,7 +5,7 @@
 | D0 — Architecture | Contraintes produit, interfaces, stratégie de partage du moteur, protocole futur | Documents relus ; aucune dépendance à Android runtime |
 | D1 — Lecteur hors ligne | Compose Desktop, ouverture JSON V1 à V4 et résumé de séance | Import strict, fidélité des statistiques, diagnostic et lancement Fedora |
 | D2 — Analyse | Blasons et groupements, historiques détaillés, progression et comparaisons compatibles | Identité des calculs vérifiée contre le moteur LMarchery |
-| D3 — Photos | Import et affichage de photos associées, métadonnées et calibration manuelle | Images redressées et annotations humaines, aucun score inventé |
+| D3 — Photos | Association locale, calibration manuelle et réouverture des photos d’une volée | Photo redressée dans les conditions qualifiées, association retrouvée, décisions sportives préservées |
 | D4 — Live local | Appairage Android↔Desktop, livraison fiable des changements validés | Android reste fluide hors ligne ; reconnexion/idempotence testées |
 | D5 — Vision | Détection candidate et validation humaine, groupements/avant-après | Aucune proposition algorithmique ne modifie le score sans confirmation |
 
@@ -30,6 +30,11 @@ répartition par zones géométriques à partir du moteur partagé. Les filtres 
 physiques dépendent de futurs contrats partagés.
 Qualifier le paquet Windows et la recette graphique séparément de la CI.
 
+Le [cadrage D3 proposé](adr/009-photos-calibration-manuelle-d3.md) séquence
+D3a pour l’association et le stockage local, D3b pour la calibration et
+le redressement, puis D3c pour les vues additionnelles et la qualification
+Fedora/Windows. Le lecteur sportif V1 à V4 reste le point d’entrée.
+
 Voir [ADR 001 — Vues D2](adr/001-vues-analyse-d2.md),
 [ADR 002 — Comparaison de séances](adr/002-comparaison-seances-d2b.md),
 [ADR 003 — Proposition de groupements](adr/003-proposition-groupements-dispersion.md),
@@ -37,5 +42,6 @@ Voir [ADR 001 — Vues D2](adr/001-vues-analyse-d2.md),
 [ADR 005 — Intégration des groupements](adr/005-integration-groupements-d2d.md),
 [ADR 006 — Explorateur statistique](adr/006-explorateur-statistique-d2e.md),
 [ADR 007 — Statistiques globales et heatmaps](adr/007-statistiques-globales-heatmaps-d2f.md),
-[ADR 008 — Répartition par zones](adr/008-presentation-zones-blason-d2g.md)
+[ADR 008 — Répartition par zones](adr/008-presentation-zones-blason-d2g.md),
+[ADR 009 — Photos et calibration manuelle](adr/009-photos-calibration-manuelle-d3.md)
 et [validation Desktop](validation-desktop.md).
