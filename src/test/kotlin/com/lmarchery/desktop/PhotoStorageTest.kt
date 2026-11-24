@@ -91,9 +91,48 @@ class PhotoStorageTest {
         assertEquals(attachment.fingerprint, restored.association?.fingerprint)
         assertNotNull(restored.image)
         assertFailsWith<PhotoProblem> { storage.remove(attachment) }
-        storage.remove(restored.association!!)
+        assertEquals(PhotoRemoval(PhotoCopyRemoval.DELETED, 0), storage.remove(restored.association!!))
         assertNull(storage.read(subject).association)
         assertEquals(attachment.fingerprint.sha256, Files.readAllBytes(source).sha256())
+    }
+
+    @Test fun `a failed physical removal stays visible and can be retried after reopening`() {
+        val source = photo("retire.png", "png", color = Color.RED)
+        val otherSource = photo("keep.png", "png", color = Color.BLUE)
+        val otherEnd = subject.copy(end = UUID.randomUUID())
+        val removed = assertNotNull(storage.attach(subject, source).association)
+        val kept = assertNotNull(storage.attach(otherEnd, otherSource).association)
+        val removedCopy = root.resolve(removed.filename)
+        val keptCopy = root.resolve(kept.filename)
+        val sourceBytes = Files.readAllBytes(source)
+        val otherBytes = Files.readAllBytes(otherSource)
+        val foreign = Files.writeString(root.resolve("unmanaged.txt"), "keep")
+        val failing = PhotoStorage(root, beforeDelete = { name ->
+            if (name == removed.filename) throw IOException("simulated sharing violation")
+        })
+
+        assertEquals(PhotoRemoval(PhotoCopyRemoval.PENDING, 1), failing.remove(removed))
+        val reopened = storage.read(subject)
+        assertNull(reopened.association)
+        assertEquals(1, reopened.pendingCleanup)
+        assertContentEquals(sourceBytes, Files.readAllBytes(removedCopy))
+        assertEquals(1, failing.retryCleanup())
+        assertEquals(0, storage.retryCleanup())
+        assertEquals(0, storage.retryCleanup())
+        assertTrue(Files.notExists(removedCopy))
+        assertEquals(0, storage.read(subject).pendingCleanup)
+        assertEquals(kept, storage.read(otherEnd).association)
+        assertContentEquals(otherBytes, Files.readAllBytes(keptCopy))
+        assertContentEquals(sourceBytes, Files.readAllBytes(source))
+        assertContentEquals(otherBytes, Files.readAllBytes(otherSource))
+        assertEquals("keep", Files.readString(foreign))
+    }
+
+    @Test fun `removing an association with an already absent copy reports that state separately`() {
+        val link = assertNotNull(storage.attach(subject, photo("source.png", "png")).association)
+        Files.delete(root.resolve(link.filename))
+        assertEquals(PhotoRemoval(PhotoCopyRemoval.ALREADY_ABSENT, 0), storage.remove(link))
+        assertNull(storage.read(subject).association)
     }
 
     @Test fun `interrupted publish and cancellation preserve previous generation and recover abandoned files`() {
@@ -183,8 +222,11 @@ class PhotoStorageTest {
         val bytes = Files.readAllBytes(index)
         ByteBuffer.wrap(bytes).putInt(4, 77)
         Files.write(index, bytes)
+        val orphan = Files.write(root.resolve("staged-${UUID.randomUUID()}.tmp"), byteArrayOf(42))
         assertFailsWith<PhotoProblem> { storage.read(subject) }
         assertFailsWith<PhotoProblem> { storage.attach(subject.copy(end = UUID.randomUUID()), source) }
+        assertFailsWith<PhotoProblem> { storage.retryCleanup() }
+        assertContentEquals(byteArrayOf(42), Files.readAllBytes(orphan))
         assertContentEquals(bytes, Files.readAllBytes(index))
     }
 

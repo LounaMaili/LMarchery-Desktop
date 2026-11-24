@@ -285,12 +285,38 @@ Dans un espace photo de test isolé, déplacer la copie privée hors du stockage
 Vérifier le diagnostic, le refus d’un fichier différent et la restauration
 par **Retrouver la photo…** avec l’original. Confirmer le retrait et vérifier
 les SHA-256 des sources. Répéter à la taille minimale de fenêtre de 810 × 520.
+
+Le retrait publie d’abord l’index sans l’association. Le dialogue indique
+ensuite si la copie locale a été supprimée, était déjà absente ou reste
+à supprimer. Les fichiers résiduels sont détectés à la réouverture de la vue
+photo. **Réessayer le nettoyage** vérifie l’index actif sous verrou et ne
+touche qu’aux fichiers gérés devenus inutilisés. Les copies encore associées
+et les originaux sélectionnés restent intacts. Le test JVM simule un refus
+de suppression et vérifie le diagnostic après réouverture, puis le nettoyage.
+
 Sous Linux, un dossier privé sur un système de fichiers offrant
 `SecureDirectoryStream` permet la réouverture automatique de l’aperçu.
 Sur les autres supports, dont Windows avec le fournisseur Java standard,
 la réouverture de l’aperçu exige une resélection explicite avec vérification
 de l’empreinte. Cette réserve est distincte de la recette Windows et de
 l’installation MSI.
+
+Pour qualifier ultérieurement la réouverture sous Windows, évaluer un fournisseur
+JVM qui expose `SecureDirectoryStream` sur les volumes locaux ou une ouverture
+native relative à un descripteur de répertoire déjà vérifié. Dans le second cas,
+vérifier sur le descripteur obtenu le type de fichier, les points de réanalyse et
+l’identité du volume. Utiliser le même descripteur pour vérifier l’empreinte et
+décoder. Le contrat des drapeaux de refus de réanalyse doit être confirmé pour
+les versions Windows et les systèmes de fichiers visés.
+[SecureDirectoryStream](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/SecureDirectoryStream.html) ·
+[Ouverture relative Windows](https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntcreatefile) ·
+[Attributs d’ouverture](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wudfwdm/ns-wudfwdm-_object_attributes) ·
+[Inspection du descripteur](https://learn.microsoft.com/en-us/windows/desktop/api/winbase/nf-winbase-getfileinformationbyhandleex)
+
+La qualification devra couvrir le remplacement concurrent du dossier, les
+liens et jonctions, les lecteurs réseau mappés, les volumes locaux distincts
+et les noms Unicode. Le refus sécurisé et la resélection restent le parcours
+Windows pendant cette qualification.
 
 Le lecteur admet les JPEG gris/RVB à 8 bits et les PNG fixes de profondeur
 jusqu’à 8 bits. Les plafonds provisoires sont de 32 Mio, 48 MP et 12 000 pixels

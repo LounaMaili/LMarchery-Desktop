@@ -32,7 +32,15 @@ internal data class PhotoAssociation(
     val filename get() = "media-$mediaId.${format.suffix}"
 }
 
-internal data class EndPhoto(val association: PhotoAssociation?, val image: PhotoImage? = null, val problem: String? = null)
+internal data class EndPhoto(
+    val association: PhotoAssociation?,
+    val image: PhotoImage? = null,
+    val problem: String? = null,
+    val pendingCleanup: Int = 0,
+)
+
+internal enum class PhotoCopyRemoval { DELETED, ALREADY_ABSENT, PENDING }
+internal data class PhotoRemoval(val copyRemoval: PhotoCopyRemoval, val pendingCleanup: Int)
 
 private const val INDEX_MAGIC = 0x4c4d5033
 private const val INDEX_VERSION = 1
@@ -49,15 +57,20 @@ internal class PhotoStorage(
     private val root: Path,
     private val quota: Long = 512L * 1024 * 1024,
     private val beforeIndexPublish: () -> Unit = {},
+    private val beforeDelete: (String) -> Unit = {},
 ) {
     fun read(subject: PhotoEnd, checkpoint: () -> Unit = {}): EndPhoto = locked { files ->
-        val photo = index(files).after(subject) ?: return@locked EndPhoto(null)
-        try {
+        val index = index(files)
+        val pending = cleanupCandidates(files, index).size
+        val photo = index.after(subject) ?: return@locked EndPhoto(null, pendingCleanup = pending)
+        val result = try {
             if (files.attributes(photo.filename).size() != photo.fingerprint.length) {
                 throw PhotoProblem("La copie est corrompue. Resélectionnez l’original.")
             }
             if (!files.verifiedAutomaticMediaRead) {
-                return@locked EndPhoto(photo, problem = "Resélectionnez l’original pour vérifier et afficher cette photo sur ce support.")
+                return@locked EndPhoto(photo,
+                    problem = "Resélectionnez l’original pour vérifier et afficher cette photo sur ce support.",
+                    pendingCleanup = pending)
             }
             files.open(photo.filename, READ).use { input ->
                 if (input.size() != photo.fingerprint.length || readPhotoBytes(input, checkpoint = checkpoint) != photo.fingerprint) {
@@ -75,6 +88,7 @@ internal class PhotoStorage(
         } catch (error: IOException) {
             EndPhoto(photo, problem = (error as? PhotoProblem)?.message ?: "La copie est inaccessible.")
         }
+        result.copy(pendingCleanup = pending)
     }
 
     fun attach(subject: PhotoEnd, source: Path, checkpoint: () -> Unit = {}): EndPhoto =
@@ -83,14 +97,20 @@ internal class PhotoStorage(
     fun recover(previous: PhotoAssociation, source: Path, checkpoint: () -> Unit = {}): EndPhoto =
         save(previous.subject, source, previous, checkpoint)
 
-    fun remove(previous: PhotoAssociation, checkpoint: () -> Unit = {}) {
+    fun remove(previous: PhotoAssociation, checkpoint: () -> Unit = {}): PhotoRemoval =
         locked { files ->
             val index = index(files)
             if (index.after(previous.subject) != previous) {
                 throw PhotoProblem("L’association a changé. Rouvrez la vue photo.")
             }
-            commit(files, index, index.entries - previous, checkpoint)
+            val cleanup = commit(files, index, index.entries - previous, checkpoint)
+            PhotoRemoval(cleanup[previous.filename] ?: PhotoCopyRemoval.ALREADY_ABSENT, cleanup.pendingCount())
         }
+
+    fun retryCleanup(checkpoint: () -> Unit = {}): Int = locked { files ->
+        val index = index(files)
+        checkpoint()
+        clean(files, index).pendingCount()
     }
 
     private fun save(subject: PhotoEnd, source: Path, expected: PhotoAssociation?, checkpoint: () -> Unit): EndPhoto = locked { files ->
@@ -120,10 +140,10 @@ internal class PhotoStorage(
                     image.format, image.width, image.height, previous?.added ?: Instant.now())
                 files.publish(stage, photo.filename)
                 publishedName = photo.filename
-                commit(files, index, index.entries.filterNot { it == previous } + photo, checkpoint, reserveNextWrite = true) {
+                val cleanup = commit(files, index, index.entries.filterNot { it == previous } + photo, checkpoint, reserveNextWrite = true) {
                     committed = true
                 }
-                EndPhoto(photo, image)
+                EndPhoto(photo, image, pendingCleanup = cleanup.pendingCount())
             }
         } finally {
             discard(files, stage)
@@ -213,7 +233,7 @@ internal class PhotoStorage(
         checkpoint: () -> Unit,
         reserveNextWrite: Boolean = false,
         published: () -> Unit = {},
-    ) {
+    ): Map<String, PhotoCopyRemoval> {
         if (entries.size > RECORD_LIMIT || current.generation == Long.MAX_VALUE) {
             throw PhotoProblem("L’espace photo a atteint sa capacité.")
         }
@@ -235,7 +255,7 @@ internal class PhotoStorage(
             published()
             val reread = readIndex(files, next.generation)
             if (reread != next) throw PhotoProblem("La génération photo publiée n’a pas pu être vérifiée.")
-            clean(files, reread)
+            return clean(files, reread)
         } finally {
             discard(files, stage)
         }
@@ -269,15 +289,17 @@ internal class PhotoStorage(
         return bytes.toByteArray().also { check(it.size <= INDEX_LIMIT) }
     }
 
-    private fun clean(files: PhotoFiles, index: PhotoIndex) {
+    private fun cleanupCandidates(files: PhotoFiles, index: PhotoIndex): List<String> {
         val live = index.entries.mapTo(hashSetOf()) { it.filename }
-        for (name in files.names.toList()) {
-            if (temporary.matches(name) || (storedMedia.matches(name) && name !in live) ||
-                (generationPattern.matches(name) && name != "index-${index.generation}.bin")) {
-                discard(files, name)
-            }
+        val currentIndex = "index-${index.generation}.bin"
+        return files.names.filter { name ->
+            temporary.matches(name) || (storedMedia.matches(name) && name !in live) ||
+                (generationPattern.matches(name) && name != currentIndex)
         }
     }
+
+    private fun clean(files: PhotoFiles, index: PhotoIndex): Map<String, PhotoCopyRemoval> =
+        cleanupCandidates(files, index).associateWith { discard(files, it) }
 
     private fun usage(files: PhotoFiles): Long = files.names.asSequence().filter {
         storedMedia.matches(it) || temporary.matches(it) || generationPattern.matches(it)
@@ -287,17 +309,24 @@ internal class PhotoStorage(
         count + size
     }
 
-    private fun discard(files: PhotoFiles, name: String) {
-        if (name in files.names) {
-            try {
-                files.delete(name)
-            } catch (_: IOException) {
-                // Retry managed cleanup on a later write; an orphan is never interpreted as an association.
-            }
+    private fun discard(files: PhotoFiles, name: String): PhotoCopyRemoval {
+        if (name !in files.names) return PhotoCopyRemoval.ALREADY_ABSENT
+        return try {
+            beforeDelete(name)
+            files.delete(name)
+            PhotoCopyRemoval.DELETED
+        } catch (_: NoSuchFileException) {
+            files.names.remove(name)
+            PhotoCopyRemoval.ALREADY_ABSENT
+        } catch (_: IOException) {
+            PhotoCopyRemoval.PENDING
+        } catch (_: SecurityException) {
+            PhotoCopyRemoval.PENDING
         }
     }
 }
 
+private fun Map<String, PhotoCopyRemoval>.pendingCount() = values.count { it == PhotoCopyRemoval.PENDING }
 private fun PhotoIndex.after(subject: PhotoEnd) = entries.firstOrNull { it.subject == subject && it.role == PhotoRole.AFTER }
 private fun busyWorkspace() = PhotoProblem("L’espace photo est utilisé par une autre instance. Réessayez.")
 private fun stageName() = "staged-${UUID.randomUUID()}.tmp"

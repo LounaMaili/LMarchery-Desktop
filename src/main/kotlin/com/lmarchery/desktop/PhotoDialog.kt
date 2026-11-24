@@ -8,7 +8,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -30,13 +29,20 @@ private data class PhotoPresentation(
     val association: PhotoAssociation?,
     val bitmap: ImageBitmap?,
     val problem: String?,
+    val pendingCleanup: Int,
+    val notice: String? = null,
 )
 
-private suspend fun presentPhoto(work: (() -> Unit) -> EndPhoto): PhotoPresentation = withContext(photoDispatcher) {
+private suspend fun <T> photoTask(work: (() -> Unit) -> T): T = withContext(photoDispatcher) {
     val context = currentCoroutineContext()
-    val photo = work { context.ensureActive() }
-    context.ensureActive()
-    PhotoPresentation(photo.association, photo.image?.pixels?.toComposeImageBitmap(), photo.problem)
+    work { context.ensureActive() }
+}
+
+private suspend fun presentPhoto(work: (() -> Unit) -> EndPhoto): PhotoPresentation = photoTask { checkpoint ->
+    val photo = work(checkpoint)
+    checkpoint()
+    val bitmap = photo.image?.let { previewBitmap(it.pixels, checkpoint) }
+    PhotoPresentation(photo.association, bitmap, photo.problem, photo.pendingCleanup)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -120,6 +126,15 @@ internal fun PhotoDialog(
                     }
                     current?.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    current?.notice?.let { Text(it) }
+                    if (current != null && current.pendingCleanup > 0) {
+                        val count = current.pendingCleanup
+                        val remaining = if (count == 1) "1 fichier résiduel" else "$count fichiers résiduels"
+                        Text(
+                            "Nettoyage nécessaire · $remaining dans l’espace photo.",
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     if (confirmingRemoval) Text("Retirer la photo de cette volée et supprimer sa copie locale ?")
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -128,10 +143,13 @@ internal fun PhotoDialog(
                             confirmingRemoval = false
                             scope.launch {
                                 update {
-                                    presentPhoto { checkpoint ->
-                                        storage.remove(link, checkpoint)
-                                        EndPhoto(null)
+                                    val removal = photoTask { checkpoint -> storage.remove(link, checkpoint) }
+                                    val notice = when (removal.copyRemoval) {
+                                        PhotoCopyRemoval.DELETED -> "Association retirée et copie locale supprimée."
+                                        PhotoCopyRemoval.ALREADY_ABSENT -> "Association retirée. La copie locale était déjà absente."
+                                        PhotoCopyRemoval.PENDING -> "Association retirée. La copie locale reste à supprimer."
                                     }
+                                    PhotoPresentation(null, null, null, removal.pendingCleanup, notice)
                                 }
                             }
                         }) { Text("Confirmer le retrait") }
@@ -145,6 +163,18 @@ internal fun PhotoDialog(
                                 Button(enabled = !busy, onClick = { choose(link) }) { Text("Retrouver la photo…") }
                             }
                             TextButton(enabled = !busy, onClick = { confirmingRemoval = true }) { Text("Retirer l’association") }
+                        }
+                        if (current != null && current.pendingCleanup > 0) {
+                            TextButton(enabled = !busy, onClick = {
+                                scope.launch {
+                                    update {
+                                        val remaining = photoTask { checkpoint -> storage.retryCleanup(checkpoint) }
+                                        val notice = if (remaining == 0) "Nettoyage de l’espace photo terminé."
+                                            else "Certains fichiers n’ont pas pu être supprimés."
+                                        current.copy(pendingCleanup = remaining, notice = notice)
+                                    }
+                                }
+                            }) { Text("Réessayer le nettoyage") }
                         }
                     }
                     TextButton(onClick = close) { Text(if (busy) "Fermer la vue" else "Fermer") }
