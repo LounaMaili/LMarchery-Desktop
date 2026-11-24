@@ -43,7 +43,7 @@ internal class ArchiveReader(private val decoder: ArchiveDocumentDecoder = Archi
         }
         return when (val document = decoder.decode(bytes)) {
             is ArchiveDocumentRead.Rejected -> document.toDiagnostic()
-            else -> OpenArchiveResult.Opened(OpenedArchive(source, document))
+            else -> OpenArchiveResult.Opened(OpenedArchive(source, document, bytes.sha256(), bytes.size))
         }
     }
 
@@ -71,13 +71,21 @@ private fun ArchiveDocumentRead.Rejected.toDiagnostic() = OpenArchiveResult.Reje
 )
 
 /** The accepted graph remains in its original version. Views hold references to its immutable values. */
-internal class OpenedArchive(val path: Path, val document: ArchiveDocumentRead) {
+internal class OpenedArchive(
+    val path: Path,
+    val document: ArchiveDocumentRead,
+    private val fingerprint: String,
+    private val length: Int,
+) {
     val filename: String get() = path.fileName.toString()
     val version: Int
     val sessions: List<SessionSource>
     val catalog: EquipmentCatalog?
     val entries: List<ArchiveSession> by lazy { sessions.map { ArchiveSession(this, it) } }
     private val analyses = LinkedHashMap<String, Result<SessionAnalysis>>(3, 0.75f, true)
+
+    fun photoEnd(session: String, end: String) =
+        PhotoEnd(fingerprint, length, version, java.util.UUID.fromString(session), java.util.UUID.fromString(end))
 
     /** Called off the UI thread. Cache only the two most recently inspected sessions in this snapshot. */
     @Synchronized

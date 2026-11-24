@@ -1,0 +1,346 @@
+package com.lmarchery.desktop
+
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.channels.Channels
+import java.nio.channels.OverlappingFileLockException
+import java.nio.file.NoSuchFileException
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption.*
+import java.time.Instant
+import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+internal data class PhotoEnd(val archiveHash: String, val archiveSize: Int, val archiveVersion: Int, val session: UUID, val end: UUID)
+internal enum class PhotoRole { AFTER, BEFORE, ADDITIONAL }
+
+internal data class PhotoAssociation(
+    val id: UUID,
+    val subject: PhotoEnd,
+    val mediaId: UUID,
+    val fingerprint: PhotoFingerprint,
+    val format: PhotoFormat,
+    val width: Int,
+    val height: Int,
+    val added: Instant,
+    val role: PhotoRole = PhotoRole.AFTER,
+) {
+    val filename get() = "media-$mediaId.${format.suffix}"
+}
+
+internal data class EndPhoto(
+    val association: PhotoAssociation?,
+    val image: PhotoImage? = null,
+    val problem: String? = null,
+    val pendingCleanup: Int = 0,
+)
+
+internal enum class PhotoCopyRemoval { DELETED, ALREADY_ABSENT, PENDING }
+internal data class PhotoRemoval(val copyRemoval: PhotoCopyRemoval, val pendingCleanup: Int)
+
+private const val INDEX_MAGIC = 0x4c4d5033
+private const val INDEX_VERSION = 1
+private const val INDEX_LIMIT = 2 * 1024 * 1024
+private const val RECORD_LIMIT = 4096
+private val generationPattern = Regex("index-([1-9][0-9]{0,18})\\.bin")
+private val storedMedia = Regex("media-[0-9a-f-]{36}\\.(jpg|png)")
+private val temporary = Regex("staged-[0-9a-f-]{36}\\.tmp")
+private val activeWorkspaces = ConcurrentHashMap.newKeySet<Path>()
+
+private data class PhotoIndex(val workspace: UUID, val generation: Long, val entries: List<PhotoAssociation>)
+
+internal class PhotoStorage(
+    private val root: Path,
+    private val quota: Long = 512L * 1024 * 1024,
+    private val beforeIndexPublish: () -> Unit = {},
+    private val beforeDelete: (String) -> Unit = {},
+) {
+    fun read(subject: PhotoEnd, checkpoint: () -> Unit = {}): EndPhoto = locked { files ->
+        val index = index(files)
+        val pending = cleanupCandidates(files, index).size
+        val photo = index.after(subject) ?: return@locked EndPhoto(null, pendingCleanup = pending)
+        val result = try {
+            if (files.attributes(photo.filename).size() != photo.fingerprint.length) {
+                throw PhotoProblem("La copie est corrompue. Resélectionnez l’original.")
+            }
+            if (!files.verifiedAutomaticMediaRead) {
+                return@locked EndPhoto(photo,
+                    problem = "Resélectionnez l’original pour vérifier et afficher cette photo sur ce support.",
+                    pendingCleanup = pending)
+            }
+            files.open(photo.filename, READ).use { input ->
+                if (input.size() != photo.fingerprint.length || readPhotoBytes(input, checkpoint = checkpoint) != photo.fingerprint) {
+                    throw PhotoProblem("La copie est corrompue. Resélectionnez l’original.")
+                }
+                val image = decodePhoto(input, checkpoint = checkpoint)
+                if (image.format != photo.format || image.width != photo.width || image.height != photo.height ||
+                    readPhotoBytes(input, checkpoint = checkpoint) != photo.fingerprint) {
+                    throw PhotoProblem("La copie est corrompue. Resélectionnez l’original.")
+                }
+                EndPhoto(photo, image)
+            }
+        } catch (_: NoSuchFileException) {
+            EndPhoto(photo, problem = "La copie manque. Resélectionnez l’original.")
+        } catch (error: IOException) {
+            EndPhoto(photo, problem = (error as? PhotoProblem)?.message ?: "La copie est inaccessible.")
+        }
+        result.copy(pendingCleanup = pending)
+    }
+
+    fun attach(subject: PhotoEnd, source: Path, checkpoint: () -> Unit = {}): EndPhoto =
+        save(subject, source, expected = null, checkpoint)
+
+    fun recover(previous: PhotoAssociation, source: Path, checkpoint: () -> Unit = {}): EndPhoto =
+        save(previous.subject, source, previous, checkpoint)
+
+    fun remove(previous: PhotoAssociation, checkpoint: () -> Unit = {}): PhotoRemoval =
+        locked { files ->
+            val index = index(files)
+            if (index.after(previous.subject) != previous) {
+                throw PhotoProblem("L’association a changé. Rouvrez la vue photo.")
+            }
+            val cleanup = commit(files, index, index.entries - previous, checkpoint)
+            PhotoRemoval(cleanup[previous.filename] ?: PhotoCopyRemoval.ALREADY_ABSENT, cleanup.pendingCount())
+        }
+
+    fun retryCleanup(checkpoint: () -> Unit = {}): Int = locked { files ->
+        val index = index(files)
+        checkpoint()
+        clean(files, index).pendingCount()
+    }
+
+    private fun save(subject: PhotoEnd, source: Path, expected: PhotoAssociation?, checkpoint: () -> Unit): EndPhoto = locked { files ->
+        val index = index(files)
+        val previous = index.after(subject)
+        if (previous != expected) throw PhotoProblem("L’association a changé. Rouvrez la vue photo.")
+        val stage = stageName()
+        var publishedName: String? = null
+        var committed = false
+        try {
+            openSourcePhoto(source, files.root).use { original ->
+                clean(files, index)
+                val used = usage(files)
+                if (original.size() > PHOTO_FILE_LIMIT) throw PhotoProblem("La photo dépasse 32 Mio.")
+                if (original.size() > quota - used) throw PhotoProblem("Le quota de l’espace photo est atteint.")
+                val (fingerprint, image) = files.open(stage, CREATE_NEW, READ, WRITE).use { staged ->
+                    val fingerprint = readPhotoBytes(original, staged, minOf(PHOTO_FILE_LIMIT, quota - used), checkpoint)
+                    if (previous != null && fingerprint != previous.fingerprint) {
+                        throw PhotoProblem("L’empreinte ne correspond pas à la photo associée.")
+                    }
+                    val image = decodePhoto(staged, checkpoint = checkpoint)
+                    staged.force(true)
+                    fingerprint to image
+                }
+                checkpoint()
+                val photo = PhotoAssociation(previous?.id ?: UUID.randomUUID(), subject, UUID.randomUUID(), fingerprint,
+                    image.format, image.width, image.height, previous?.added ?: Instant.now())
+                files.publish(stage, photo.filename)
+                publishedName = photo.filename
+                val cleanup = commit(files, index, index.entries.filterNot { it == previous } + photo, checkpoint, reserveNextWrite = true) {
+                    committed = true
+                }
+                EndPhoto(photo, image, pendingCleanup = cleanup.pendingCount())
+            }
+        } finally {
+            discard(files, stage)
+            if (!committed) publishedName?.let { discard(files, it) }
+        }
+    }
+
+    private fun <T> locked(action: (PhotoFiles) -> T): T = PhotoFiles.open(root).use { files ->
+        // On POSIX, closing a second channel to the lock file can release the JVM's first lock.
+        if (!activeWorkspaces.add(files.root)) throw busyWorkspace()
+        try {
+            files.open("workspace.lock", WRITE, CREATE).use { channel ->
+                val lock = try {
+                    channel.tryLock()
+                } catch (_: OverlappingFileLockException) {
+                    null
+                } ?: throw busyWorkspace()
+                lock.use {
+                    files.scanLocked()
+                    action(files)
+                }
+            }
+        } finally {
+            activeWorkspaces.remove(files.root)
+        }
+    }
+
+    private fun index(files: PhotoFiles): PhotoIndex {
+        val generation = files.names.mapNotNull { name ->
+            generationPattern.matchEntire(name)?.groupValues?.get(1)?.let {
+                it.toLongOrNull() ?: throw PhotoProblem("La génération de l’espace photo est invalide.")
+            }
+        }.maxOrNull() ?: return PhotoIndex(UUID.randomUUID(), 0, emptyList())
+        return readIndex(files, generation)
+    }
+
+    private fun readIndex(files: PhotoFiles, generation: Long): PhotoIndex {
+        try {
+            files.open("index-$generation.bin", READ).use { channel ->
+                if (channel.size() > INDEX_LIMIT) throw PhotoProblem("L’index photo dépasse la taille admise.")
+                val input = DataInputStream(Channels.newInputStream(channel))
+                if (input.readInt() != INDEX_MAGIC || input.readInt() != INDEX_VERSION) {
+                    throw PhotoProblem("Version de l’espace photo non reconnue.")
+                }
+                val workspace = input.uuid()
+                require(input.readLong() == generation)
+                val size = input.readInt()
+                require(size in 0..RECORD_LIMIT)
+                val entries = List(size) {
+                    val id = input.uuid()
+                    val archiveHash = input.readUTF().also { require(digestPattern.matches(it)) }
+                    val archiveSize = input.readInt().also { require(it in 1..16 * 1024 * 1024) }
+                    val archiveVersion = input.readInt().also { require(it in 1..4) }
+                    val subject = PhotoEnd(archiveHash, archiveSize, archiveVersion, input.uuid(), input.uuid())
+                    val mediaId = input.uuid()
+                    val photoHash = input.readUTF().also { require(digestPattern.matches(it)) }
+                    val length = input.readLong().also { require(it in 1..PHOTO_FILE_LIMIT) }
+                    val format = PhotoFormat.valueOf(input.readUTF())
+                    val width = input.readInt()
+                    val height = input.readInt()
+                    require(width in 1..12_000 && height in 1..12_000 && width.toLong() * height <= 48_000_000)
+                    val added = Instant.parse(input.readUTF())
+                    val role = PhotoRole.valueOf(input.readUTF())
+                    PhotoAssociation(id, subject, mediaId, PhotoFingerprint(photoHash, length), format, width, height, added, role)
+                }
+                require(input.read() == -1)
+                require(entries.map { it.id }.toSet().size == size && entries.map { it.mediaId }.toSet().size == size)
+                val after = entries.filter { it.role == PhotoRole.AFTER }
+                require(after.map { it.subject }.toSet().size == after.size)
+                return PhotoIndex(workspace, generation, entries)
+            }
+        } catch (error: PhotoProblem) {
+            throw error
+        } catch (_: IOException) {
+            throw PhotoProblem("L’index photo est illisible.")
+        } catch (_: IllegalArgumentException) {
+            throw PhotoProblem("L’index photo est invalide.")
+        } catch (_: java.time.DateTimeException) {
+            throw PhotoProblem("L’index photo est invalide.")
+        }
+    }
+
+    private fun commit(
+        files: PhotoFiles,
+        current: PhotoIndex,
+        entries: List<PhotoAssociation>,
+        checkpoint: () -> Unit,
+        reserveNextWrite: Boolean = false,
+        published: () -> Unit = {},
+    ): Map<String, PhotoCopyRemoval> {
+        if (entries.size > RECORD_LIMIT || current.generation == Long.MAX_VALUE) {
+            throw PhotoProblem("L’espace photo a atteint sa capacité.")
+        }
+        val next = current.copy(generation = current.generation + 1, entries = entries)
+        val bytes = encode(next)
+        val metadataSpace = bytes.size * if (reserveNextWrite) 2L else 1L
+        if (metadataSpace > quota - usage(files)) throw PhotoProblem("Le quota de l’espace photo est atteint.")
+        val stage = stageName()
+        try {
+            files.open(stage, CREATE_NEW, WRITE).use { out ->
+                val buffer = ByteBuffer.wrap(bytes)
+                while (buffer.hasRemaining()) out.write(buffer)
+                out.force(true)
+            }
+            beforeIndexPublish()
+            checkpoint()
+            files.publish(stage, "index-${next.generation}.bin")
+            // After the atomic move the media belongs to the active generation, even if a reread fails.
+            published()
+            val reread = readIndex(files, next.generation)
+            if (reread != next) throw PhotoProblem("La génération photo publiée n’a pas pu être vérifiée.")
+            return clean(files, reread)
+        } finally {
+            discard(files, stage)
+        }
+    }
+
+    private fun encode(index: PhotoIndex): ByteArray {
+        val bytes = ByteArrayOutputStream()
+        DataOutputStream(bytes).use { out ->
+            out.writeInt(INDEX_MAGIC)
+            out.writeInt(INDEX_VERSION)
+            out.uuid(index.workspace)
+            out.writeLong(index.generation)
+            out.writeInt(index.entries.size)
+            for (entry in index.entries) {
+                out.uuid(entry.id)
+                out.writeUTF(entry.subject.archiveHash)
+                out.writeInt(entry.subject.archiveSize)
+                out.writeInt(entry.subject.archiveVersion)
+                out.uuid(entry.subject.session)
+                out.uuid(entry.subject.end)
+                out.uuid(entry.mediaId)
+                out.writeUTF(entry.fingerprint.sha256)
+                out.writeLong(entry.fingerprint.length)
+                out.writeUTF(entry.format.name)
+                out.writeInt(entry.width)
+                out.writeInt(entry.height)
+                out.writeUTF(entry.added.toString())
+                out.writeUTF(entry.role.name)
+            }
+        }
+        return bytes.toByteArray().also { check(it.size <= INDEX_LIMIT) }
+    }
+
+    private fun cleanupCandidates(files: PhotoFiles, index: PhotoIndex): List<String> {
+        val live = index.entries.mapTo(hashSetOf()) { it.filename }
+        val currentIndex = "index-${index.generation}.bin"
+        return files.names.filter { name ->
+            temporary.matches(name) || (storedMedia.matches(name) && name !in live) ||
+                (generationPattern.matches(name) && name != currentIndex)
+        }
+    }
+
+    private fun clean(files: PhotoFiles, index: PhotoIndex): Map<String, PhotoCopyRemoval> =
+        cleanupCandidates(files, index).associateWith { discard(files, it) }
+
+    private fun usage(files: PhotoFiles): Long = files.names.asSequence().filter {
+        storedMedia.matches(it) || temporary.matches(it) || generationPattern.matches(it)
+    }.fold(0L) { count, name ->
+        val size = files.sizeOnDisk(name)
+        if (size > quota - count) throw PhotoProblem("Le quota de l’espace photo est atteint.")
+        count + size
+    }
+
+    private fun discard(files: PhotoFiles, name: String): PhotoCopyRemoval {
+        if (name !in files.names) return PhotoCopyRemoval.ALREADY_ABSENT
+        return try {
+            beforeDelete(name)
+            files.delete(name)
+            PhotoCopyRemoval.DELETED
+        } catch (_: NoSuchFileException) {
+            files.names.remove(name)
+            PhotoCopyRemoval.ALREADY_ABSENT
+        } catch (_: IOException) {
+            PhotoCopyRemoval.PENDING
+        } catch (_: SecurityException) {
+            PhotoCopyRemoval.PENDING
+        }
+    }
+}
+
+private fun Map<String, PhotoCopyRemoval>.pendingCount() = values.count { it == PhotoCopyRemoval.PENDING }
+private fun PhotoIndex.after(subject: PhotoEnd) = entries.firstOrNull { it.subject == subject && it.role == PhotoRole.AFTER }
+private fun busyWorkspace() = PhotoProblem("L’espace photo est utilisé par une autre instance. Réessayez.")
+private fun stageName() = "staged-${UUID.randomUUID()}.tmp"
+private fun DataInputStream.uuid() = UUID(readLong(), readLong())
+private fun DataOutputStream.uuid(id: UUID) {
+    writeLong(id.mostSignificantBits)
+    writeLong(id.leastSignificantBits)
+}
+
+internal fun defaultPhotoStorage(): PhotoStorage {
+    val home = Path.of(System.getProperty("user.home"))
+    val windows = System.getProperty("os.name").lowercase(Locale.ROOT).startsWith("windows")
+    val configured = System.getenv(if (windows) "LOCALAPPDATA" else "XDG_DATA_HOME")
+    val base = configured?.let { runCatching { Path.of(it) }.getOrNull() }?.takeIf { it.isAbsolute }
+        ?: if (windows) home.resolve("AppData/Local") else home.resolve(".local/share")
+    return PhotoStorage(base.resolve("LMarcheryDesktop/photos"))
+}

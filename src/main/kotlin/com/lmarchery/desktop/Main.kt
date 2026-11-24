@@ -152,7 +152,7 @@ private fun DesktopReader(window: JFrame, initialFile: String?) {
                     TextButton(onClick = { workspace = workspace.copy(failure = null) }) { Text("Masquer") }
                 }
             }
-            ArchiveScreen(primary, workspace.secondary)
+            ArchiveScreen(window, primary, workspace.secondary)
         } else if (failure != null) {
             MessagePanel(failure.rejection.message, failure.rejection.diagnostic())
         } else {
@@ -193,7 +193,7 @@ private class ArchiveTab(val slot: ArchiveSlot, val archive: OpenedArchive) {
 }
 
 @Composable
-private fun ArchiveScreen(primary: OpenedArchive, secondary: OpenedArchive?) {
+private fun ArchiveScreen(window: JFrame, primary: OpenedArchive, secondary: OpenedArchive?) {
     val a = remember(primary) { ArchiveTab(ArchiveSlot.A, primary) }
     val b = remember(secondary) { secondary?.let { ArchiveTab(ArchiveSlot.B, it) } }
     var browsing by remember { mutableStateOf(ArchiveSlot.A) }
@@ -335,7 +335,7 @@ private fun ArchiveScreen(primary: OpenedArchive, secondary: OpenedArchive?) {
             )
             selected == null -> MessagePanel("Aucune séance", "Cette sauvegarde est valide et ne contient aucune séance.")
             else -> key(selected, tab.openedEnd) {
-                SessionScreen(selected, tab.openedEnd, groupingDisplay) { groupingDisplay = it }
+                SessionScreen(window, selected, tab.openedEnd, groupingDisplay) { groupingDisplay = it }
             }
         }
     }
@@ -343,6 +343,7 @@ private fun ArchiveScreen(primary: OpenedArchive, secondary: OpenedArchive?) {
 
 @Composable
 private fun SessionScreen(
+    window: JFrame,
     session: ArchiveSession,
     initialEnd: String?,
     groupingDisplay: GroupingDisplay,
@@ -362,6 +363,7 @@ private fun SessionScreen(
     val activeDisplay = groupingDisplay.copy(missPolicy = groupings?.missPolicy ?: groupingDisplay.missPolicy)
     val updatingPolicy = activeDisplay.missPolicy != groupingDisplay.missPolicy
     var expandedEnd by remember { mutableStateOf(initialEnd) }
+    var photoEnd by remember { mutableStateOf<EndReading?>(null) }
     val list = rememberLazyListState()
     var requestedEnd by remember { mutableStateOf(initialEnd) }
     LaunchedEffect(requestedEnd, analysis) {
@@ -434,7 +436,7 @@ private fun SessionScreen(
                             }
                         }
                         if (expandedEnd == end.end.uuid) {
-                            item(key = "details/" + end.end.uuid) { EndDetails(end) }
+                            item(key = "details/" + end.end.uuid) { EndDetails(end) { photoEnd = end } }
                             item(key = "inspection/" + end.end.uuid) {
                                 EndInspection(end, groupings?.byEnd?.get(end.end.uuid), activeDisplay, changeGrouping, updatingPolicy)
                             }
@@ -447,6 +449,10 @@ private fun SessionScreen(
             adapter = rememberScrollbarAdapter(list),
             modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 6.dp),
         )
+    }
+    photoEnd?.let { row ->
+        PhotoDialog(window, session.archive.photoEnd(session.header.uuid, row.end.uuid),
+            session.archive.filename, row.end.index) { photoEnd = null }
     }
 }
 
@@ -559,9 +565,14 @@ private fun EndTableRow(row: EndReading, selected: Boolean, onClick: () -> Unit)
 }
 
 @Composable
-private fun EndDetails(row: EndReading) {
+private fun EndDetails(row: EndReading, openPhoto: () -> Unit) {
     Panel {
-        Text("Volée " + row.end.index + " · " + row.end.status.label(), fontWeight = FontWeight.SemiBold)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Volée " + row.end.index + " · " + row.end.status.label(), Modifier.weight(1f),
+                fontWeight = FontWeight.SemiBold)
+            OutlinedButton(onClick = openPhoto) { Text("Photo de la volée…") }
+        }
         Text(row.configuration.shortLabel(), style = MaterialTheme.typography.bodyMedium)
         Text(row.configuration.editionLabel(), style = MaterialTheme.typography.bodySmall, color = quiet)
         Text(row.origin.label(), style = MaterialTheme.typography.bodySmall, color = quiet)
