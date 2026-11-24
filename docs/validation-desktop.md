@@ -271,3 +271,33 @@ les empreintes de `build/demo/d2-recette.lmarchery.json` et de
 4. À 810 × 520, vérifier la lisibilité des barres, des comptes et des
    pourcentages A/B. Revenir à la progression et ouvrir la volée A pour
    vérifier que la flèche corrigée présente toujours son score final 9.
+
+## Recette D3a
+
+Avec une archive synthétique générée par `writeDemoArchive`, ouvrir une volée
+et choisir **Photo de la volée…**. Ajouter un JPEG ou PNG synthétique, vérifier
+son aperçu, fermer l’application puis ouvrir une copie à l’identique de
+l’archive depuis un autre dossier. Revenir à la même volée. Ouvrir ensuite
+une archive dont les UUID de séance et de volée sont identiques et dont le
+contenu diffère. Elle doit avoir une association indépendante.
+
+Dans un espace photo de test isolé, déplacer la copie privée hors du stockage.
+Vérifier le diagnostic, le refus d’un fichier différent et la restauration
+par **Retrouver la photo…** avec l’original. Confirmer le retrait et vérifier
+les SHA-256 des sources. Répéter à la taille minimale de fenêtre de 810 × 520.
+Sous Linux, un dossier privé sur un système de fichiers offrant
+`SecureDirectoryStream` permet la réouverture automatique de l’aperçu.
+Sur les autres supports, dont Windows avec le fournisseur Java standard,
+la réouverture de l’aperçu exige une resélection explicite avec vérification
+de l’empreinte. Cette réserve est distincte de la recette Windows et de
+l’installation MSI.
+
+Le lecteur admet les JPEG gris/RVB à 8 bits et les PNG fixes de profondeur
+jusqu’à 8 bits. Les plafonds provisoires sont de 32 Mio, 48 MP et 12 000 pixels
+par côté. Le JPEG progressif est limité à 6 MP pour borner les allocations
+du décodeur. Les PNG contenant des métadonnées compressées sont refusés.
+L’aperçu réduit est généré à la demande, jusqu’à 1 600 pixels sur le côté long,
+dans l’orientation encodée. Le décodeur peut aussi produire une vignette de
+256 pixels, qui reste en mémoire. L’espace local est limité à 512 Mio.
+La qualification des résolutions admises s’effectue par paliers, avec des
+mesures séparées pour les originaux et leurs dérivés.

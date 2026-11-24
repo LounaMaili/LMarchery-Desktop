@@ -35,6 +35,19 @@ Les archives personnelles restent hors du dépôt Git. Les tests versionnés uti
 - [Feuille de route](docs/roadmap.md)
 - [Étude du résumé statistique Android](docs/statistiques-android.md)
 
+## Associer une photo à une volée
+
+Ouvrir une volée, cliquer sur **Photo de la volée…**, puis sur **Ajouter une photo…**.
+Desktop affiche un aperçu et conserve une copie privée du JPEG ou PNG original.
+Une sauvegarde sportive déplacée ou copiée à l’identique retrouve la même association.
+Un réexport dont les octets diffèrent ouvre un instantané distinct.
+
+**Retrouver la photo…** vérifie les octets du fichier choisi avant de restaurer
+la copie. **Retirer l’association** demande confirmation et retire la copie locale.
+L’archive et la photo choisies restent en lecture seule. Sous Windows, l’association
+persiste et l’aperçu à la réouverture demande une resélection vérifiée.
+Voir les [formats admis et les contrôles D3a](docs/validation-desktop.md#recette-d3a).
+
 ## Analyse graphique D2
 
 La progression distingue les volées validées et provisoires. En séance mixte,
