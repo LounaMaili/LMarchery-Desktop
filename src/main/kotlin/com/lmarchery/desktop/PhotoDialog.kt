@@ -7,12 +7,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.ImageBitmap
+import com.lmarchery.core.model.target.TargetType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import java.awt.Component
 import java.io.IOException
+import java.nio.file.Path
 import java.nio.file.InvalidPathException
 import javax.swing.JFileChooser
 import javax.swing.filechooser.FileNameExtensionFilter
@@ -27,13 +28,14 @@ private val photoDispatcher = Dispatchers.IO.limitedParallelism(1)
 
 private data class PhotoPresentation(
     val association: PhotoAssociation?,
-    val bitmap: ImageBitmap?,
+    val layer: PhotoLayer?,
     val problem: String?,
     val pendingCleanup: Int,
     val notice: String? = null,
+    val orientation: PhotoOrientation = PhotoOrientation.NORMAL,
 )
 
-private suspend fun <T> photoTask(work: (() -> Unit) -> T): T = withContext(photoDispatcher) {
+internal suspend fun <T> photoTask(work: (() -> Unit) -> T): T = withContext(photoDispatcher) {
     val context = currentCoroutineContext()
     work { context.ensureActive() }
 }
@@ -41,8 +43,8 @@ private suspend fun <T> photoTask(work: (() -> Unit) -> T): T = withContext(phot
 private suspend fun presentPhoto(work: (() -> Unit) -> EndPhoto): PhotoPresentation = photoTask { checkpoint ->
     val photo = work(checkpoint)
     checkpoint()
-    val bitmap = photo.image?.let { previewBitmap(it.pixels, checkpoint) }
-    PhotoPresentation(photo.association, bitmap, photo.problem, photo.pendingCleanup)
+    PhotoPresentation(photo.association, photo.image?.layer(checkpoint), photo.problem, photo.pendingCleanup,
+        orientation = photo.image?.orientation ?: PhotoOrientation.NORMAL)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -52,6 +54,7 @@ internal fun PhotoDialog(
     subject: PhotoEnd,
     archive: String,
     endIndex: Int,
+    target: TargetType,
     close: () -> Unit,
 ) {
     val storage = remember { defaultPhotoStorage() }
@@ -59,6 +62,7 @@ internal fun PhotoDialog(
     var shown by remember(subject) { mutableStateOf<PhotoPresentation?>(null) }
     var problem by remember(subject) { mutableStateOf<String?>(null) }
     var busy by remember(subject) { mutableStateOf(true) }
+    var editing by remember(subject) { mutableStateOf(false) }
     var confirmingRemoval by remember(subject) { mutableStateOf(false) }
 
     suspend fun update(action: suspend () -> PhotoPresentation?) {
@@ -85,20 +89,26 @@ internal fun PhotoDialog(
 
     fun choose(previous: PhotoAssociation?) = scope.launch {
         update {
-            val file = withContext(Dispatchers.Swing) {
-                val chooser = JFileChooser().apply {
-                    dialogTitle = if (previous == null) "Ajouter une photo" else "Retrouver la photo"
-                    fileFilter = FileNameExtensionFilter("Images JPEG ou PNG", "jpg", "jpeg", "png")
-                    fileSelectionMode = JFileChooser.FILES_ONLY
-                    isMultiSelectionEnabled = false
-                }
-                if (chooser.showOpenDialog(parent) == JFileChooser.APPROVE_OPTION) chooser.selectedFile.toPath() else null
-            }
+            val file = selectPhoto(parent, if (previous == null) "Ajouter une photo" else "Retrouver la photo")
             if (file == null) null else presentPhoto { checkpoint ->
                 if (previous == null) storage.attach(subject, file, checkpoint)
                 else storage.recover(previous, file, checkpoint)
             }
         }
+    }
+
+    val editingPhoto = shown
+    val association = editingPhoto?.association
+    if (editing && editingPhoto?.layer != null && association != null) {
+        CalibrationEditor(storage, association, editingPhoto.orientation, editingPhoto.layer, target,
+            onClose = { editing = false },
+            onSaved = { updated ->
+                shown = editingPhoto.copy(association = updated,
+                    notice = if (updated.calibration == null) "Calibration retirée. La photo est conservée."
+                    else "Calibration enregistrée · " + updated.calibration.quality.label)
+                editing = false
+            })
+        return
     }
 
     Dialog(onDismissRequest = close) {
@@ -116,8 +126,9 @@ internal fun PhotoDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (current != null && link == null) Text("Aucune photo associée.")
                     if (link != null) {
+                        link.calibration?.let { Text("Calibration · " + it.quality.label + " · révision " + it.revision) }
                         Text("Après la volée · ${link.format.name} · ${link.width} × ${link.height}")
-                        current.bitmap?.let { bitmap ->
+                        current.layer?.bitmap?.let { bitmap ->
                             Image(bitmap, "Aperçu de la photo associée",
                                 Modifier.fillMaxWidth().heightIn(max = 260.dp).aspectRatio(
                                     bitmap.width.toFloat() / bitmap.height, matchHeightConstraintsFirst = true),
@@ -159,8 +170,11 @@ internal fun PhotoDialog(
                             Button(enabled = !busy, onClick = { choose(null) }) { Text("Ajouter une photo…") }
                         }
                         if (link != null) {
-                            if (current.bitmap == null) {
+                            if (current.layer == null) {
                                 Button(enabled = !busy, onClick = { choose(link) }) { Text("Retrouver la photo…") }
+                            }
+                            if (current.layer != null) {
+                                Button(enabled = !busy, onClick = { editing = true }) { Text("Calibrer le blason") }
                             }
                             TextButton(enabled = !busy, onClick = { confirmingRemoval = true }) { Text("Retirer l’association") }
                         }
@@ -182,4 +196,15 @@ internal fun PhotoDialog(
             }
         }
     }
+}
+
+
+internal suspend fun selectPhoto(parent: Component, title: String): Path? = withContext(Dispatchers.Swing) {
+    val chooser = JFileChooser().apply {
+        dialogTitle = title
+        fileFilter = FileNameExtensionFilter("Images JPEG ou PNG", "jpg", "jpeg", "png")
+        fileSelectionMode = JFileChooser.FILES_ONLY
+        isMultiSelectionEnabled = false
+    }
+    if (chooser.showOpenDialog(parent) == JFileChooser.APPROVE_OPTION) chooser.selectedFile.toPath() else null
 }

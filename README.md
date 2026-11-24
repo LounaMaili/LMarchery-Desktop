@@ -48,6 +48,21 @@ L’archive et la photo choisies restent en lecture seule. Sous Windows, l’ass
 persiste et l’aperçu à la réouverture demande une resélection vérifiée.
 Voir les [formats admis et les contrôles D3a](docs/validation-desktop.md#recette-d3a).
 
+## Calibrer une photo
+
+Dans **Photo de la volée…**, choisir **Calibrer le blason**. Pour une vue de face,
+placer le centre puis le bord droit sur l’axe du blason. Le menu **Repère** permet
+de corriger un point déjà placé. Contrôler l’alignement sur les marques du haut
+et de gauche. Pour une photo oblique avec un carré de référence matérialisé,
+choisir **Méthode · Perspective** et identifier ses quatre coins.
+
+Les boutons de zoom et le glissement donnent accès aux détails de l’original.
+Quand la photo a le focus, les flèches déplacent le viseur, Maj affine le pas et
+Entrée place le repère au centre de la vue. **Vue redressée** affiche le résultat.
+**Enregistrer** conserve la calibration pour cette photo et cette volée.
+**Annuler** rend la dernière version enregistrée. **Retirer la calibration…**
+conserve la photographie. [Repères et qualité de la calibration](docs/adr/010-calibration-photo-d3b.md)
+
 ## Analyse graphique D2
 
 La progression distingue les volées validées et provisoires. En séance mixte,

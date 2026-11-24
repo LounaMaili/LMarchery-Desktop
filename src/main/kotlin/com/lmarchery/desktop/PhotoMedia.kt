@@ -1,5 +1,6 @@
 package com.lmarchery.desktop
 
+import java.awt.Rectangle
 import java.awt.image.BufferedImage
 import java.io.BufferedInputStream
 import java.io.DataInputStream
@@ -30,7 +31,13 @@ internal val digestPattern = Regex("[0-9a-f]{64}")
 internal fun ByteArray.sha256(): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(this))
 
 internal data class PhotoFingerprint(val sha256: String, val length: Long)
-internal data class PhotoImage(val format: PhotoFormat, val width: Int, val height: Int, val pixels: BufferedImage)
+internal data class PhotoImage(
+    val format: PhotoFormat, val width: Int, val height: Int, val pixels: BufferedImage,
+    val orientation: PhotoOrientation, val origin: PhotoPoint, val sample: Int,
+    val coverage: PixelRegion = orientation.size(PixelSize(width, height)).let { PixelRegion(0, 0, it.width - 1, it.height - 1) },
+) {
+    val orientedSize get() = orientation.size(PixelSize(width, height))
+}
 
 internal fun readPhotoBytes(
     input: SeekableByteChannel,
@@ -59,10 +66,11 @@ internal fun readPhotoBytes(
 internal fun decodePhoto(
     input: SeekableByteChannel,
     scale: PhotoScale = PhotoScale.PREVIEW,
+    region: PixelRegion? = null,
     checkpoint: () -> Unit = {},
 ): PhotoImage {
     checkpoint()
-    val format = try {
+    val (format, orientation) = try {
         inspectPhoto(input, checkpoint)
     } catch (error: IOException) {
         throw PhotoProblem((error as? PhotoProblem)?.message ?: "La photo est tronquée ou illisible.")
@@ -80,13 +88,31 @@ internal fun decodePhoto(
             val width = reader.getWidth(0)
             val height = reader.getHeight(0)
             checkDimensions(width, height)
-            val sample = (maxOf(width, height) + scale.maximumSide - 1) / scale.maximumSide
-            val parameters = reader.defaultReadParam.apply { setSourceSubsampling(sample, sample, 0, 0) }
+            val raw = PixelSize(width, height)
+            val oriented = orientation.size(raw)
+            val rect = region ?: PixelRegion(0, 0, oriented.width - 1, oriented.height - 1)
+            if (rect.left !in 0..rect.right || rect.right >= oriented.width ||
+                rect.top !in 0..rect.bottom || rect.bottom >= oriented.height) throw PhotoProblem("La région sort de la photo.")
+            val corners = listOf(PhotoPoint(rect.left.toDouble(), rect.top.toDouble()),
+                PhotoPoint(rect.right.toDouble(), rect.bottom.toDouble())).map { orientation.raw(it, raw) }
+            val area = PixelRegion.covering(corners, raw) ?: throw PhotoProblem("La région est vide.")
+            val limit = if (region == null) scale.maximumSide else minOf(scale.maximumSide, 1024)
+            val sample = (maxOf(area.width, area.height) + limit - 1) / limit
+            val parameters = reader.defaultReadParam.apply {
+                sourceRegion = Rectangle(area.left, area.top, area.width, area.height)
+                setSourceSubsampling(sample, sample, 0, 0)
+            }
             checkpoint()
             val pixels = reader.read(0, parameters)
             if (warning) throw PhotoProblem("La photo est tronquée ou malformée.")
             checkpoint()
-            PhotoImage(format, width, height, pixels)
+            if (pixels.width != (area.width - 1) / sample + 1 || pixels.height != (area.height - 1) / sample + 1)
+                throw PhotoProblem("Le lecteur n’a pas respecté les dimensions de sortie.")
+            val first = orientation.orient(PhotoPoint(area.left.toDouble(), area.top.toDouble()), raw)
+            val last = orientation.orient(PhotoPoint((area.left + (pixels.width - 1) * sample).toDouble(),
+                (area.top + (pixels.height - 1) * sample).toDouble()), raw)
+            PhotoImage(format, width, height, orientation.orientRaster(pixels), orientation,
+                PhotoPoint(minOf(first.x, last.x), minOf(first.y, last.y)), sample, rect)
         }
     } catch (error: IOException) {
         throw PhotoProblem((error as? PhotoProblem)?.message ?: "La photo est tronquée ou illisible.")
@@ -105,19 +131,20 @@ private fun checkDimensions(width: Int, height: Int, maxPixels: Long = 48_000_00
     }
 }
 
-private fun inspectPhoto(channel: SeekableByteChannel, checkpoint: () -> Unit): PhotoFormat {
+private fun inspectPhoto(channel: SeekableByteChannel, checkpoint: () -> Unit): Pair<PhotoFormat, PhotoOrientation> {
     if (channel.size() > PHOTO_FILE_LIMIT) throw PhotoProblem("La photo dépasse 32 Mio.")
     channel.position(0)
     val input = DataInputStream(BufferedInputStream(Channels.newInputStream(channel), 64 * 1024))
     // The two readers below validate the container without allocating an image.
     return when (input.readUnsignedShort()) {
-        0xffd8 -> PhotoFormat.JPEG.also { inspectJpeg(input, checkpoint) }
-        0x8950 -> PhotoFormat.PNG.also { inspectPng(input, checkpoint) }
+        0xffd8 -> PhotoFormat.JPEG to inspectJpeg(input, checkpoint)
+        0x8950 -> PhotoFormat.PNG to PhotoOrientation.NORMAL.also { inspectPng(input, checkpoint) }
         else -> throw PhotoProblem("Choisissez une image JPEG ou PNG.")
     }
 }
 
-private fun inspectJpeg(input: DataInputStream, checkpoint: () -> Unit) {
+private fun inspectJpeg(input: DataInputStream, checkpoint: () -> Unit): PhotoOrientation {
+    var orientation: PhotoOrientation? = null
     var hasFrame = false
     var inScan = false
     var hasScan = false
@@ -137,7 +164,7 @@ private fun inspectJpeg(input: DataInputStream, checkpoint: () -> Unit) {
         if (inScan && (marker == 0 || marker in 0xd0..0xd7)) continue
         if (marker == 0xd9) {
             if (!hasFrame || !hasScan || input.read() != -1) throw PhotoProblem("La structure JPEG est invalide.")
-            return
+            return orientation ?: PhotoOrientation.NORMAL
         }
         if (marker !in 0xc0..0xfe || marker in 0xd0..0xd8) throw PhotoProblem("La structure JPEG est invalide.")
         val length = input.readUnsignedShort() - 2
@@ -158,6 +185,13 @@ private fun inspectJpeg(input: DataInputStream, checkpoint: () -> Unit) {
             checkDimensions(width, height, if (marker == 0xc2) 6_000_000 else 48_000_000)
             hasFrame = true
             input.skipNBytes((length - 6).toLong())
+        } else if (marker == 0xe1) {
+            val segment = ByteArray(length)
+            input.readFully(segment)
+            jpegOrientation(segment)?.let {
+                if (orientation != null && orientation != it) throw PhotoProblem("Les orientations EXIF sont contradictoires.")
+                orientation = it
+            }
         } else {
             input.skipNBytes(length.toLong())
         }
