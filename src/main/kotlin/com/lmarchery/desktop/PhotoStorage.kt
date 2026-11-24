@@ -28,6 +28,7 @@ internal data class PhotoAssociation(
     val height: Int,
     val added: Instant,
     val role: PhotoRole = PhotoRole.AFTER,
+    val calibration: StoredCalibration? = null,
 ) {
     val filename get() = "media-$mediaId.${format.suffix}"
 }
@@ -43,7 +44,7 @@ internal enum class PhotoCopyRemoval { DELETED, ALREADY_ABSENT, PENDING }
 internal data class PhotoRemoval(val copyRemoval: PhotoCopyRemoval, val pendingCleanup: Int)
 
 private const val INDEX_MAGIC = 0x4c4d5033
-private const val INDEX_VERSION = 1
+private const val INDEX_VERSION = 2
 private const val INDEX_LIMIT = 2 * 1024 * 1024
 private const val RECORD_LIMIT = 4096
 private val generationPattern = Regex("index-([1-9][0-9]{0,18})\\.bin")
@@ -73,15 +74,7 @@ internal class PhotoStorage(
                     pendingCleanup = pending)
             }
             files.open(photo.filename, READ).use { input ->
-                if (input.size() != photo.fingerprint.length || readPhotoBytes(input, checkpoint = checkpoint) != photo.fingerprint) {
-                    throw PhotoProblem("La copie est corrompue. Resélectionnez l’original.")
-                }
-                val image = decodePhoto(input, checkpoint = checkpoint)
-                if (image.format != photo.format || image.width != photo.width || image.height != photo.height ||
-                    readPhotoBytes(input, checkpoint = checkpoint) != photo.fingerprint) {
-                    throw PhotoProblem("La copie est corrompue. Resélectionnez l’original.")
-                }
-                EndPhoto(photo, image)
+                EndPhoto(photo, verifiedPhoto(input, photo, null, checkpoint))
             }
         } catch (_: NoSuchFileException) {
             EndPhoto(photo, problem = "La copie manque. Resélectionnez l’original.")
@@ -96,6 +89,44 @@ internal class PhotoStorage(
 
     fun recover(previous: PhotoAssociation, source: Path, checkpoint: () -> Unit = {}): EndPhoto =
         save(previous.subject, source, previous, checkpoint)
+
+    /** A null result requires explicit file selection on providers without descriptor-relative reopening. */
+    fun calibrationSource(expected: PhotoAssociation, orientation: PhotoOrientation, selected: Path? = null,
+                          checkpoint: () -> Unit = {}): CalibrationSource? =
+        locked { files ->
+            if (index(files).after(expected.subject) != expected) throw changedAssociation()
+            val channel = when {
+                selected != null -> openSourcePhoto(selected, files.root)
+                files.verifiedAutomaticMediaRead -> files.open(expected.filename, READ)
+                else -> return@locked null
+            }
+            try {
+                if (channel.size() != expected.fingerprint.length || readPhotoBytes(channel, checkpoint = checkpoint) != expected.fingerprint)
+                    throw PhotoProblem("L’empreinte ne correspond pas à la photo associée.")
+                CalibrationSource(channel, expected, orientation)
+            } catch (error: Throwable) {
+                channel.close()
+                throw error
+            }
+        }
+
+    fun saveCalibration(expected: PhotoAssociation, orientation: PhotoOrientation, draft: CalibrationDraft?,
+                        checkpoint: () -> Unit = {}): PhotoAssociation = locked { files ->
+        val current = index(files)
+        if (current.after(expected.subject) != expected) throw changedAssociation()
+        val previous = expected.calibration
+        val calibration = draft?.let {
+            val result = assessCalibration(it, orientation.size(PixelSize(expected.width, expected.height)))
+            if (!result.canSave) throw PhotoProblem(result.message)
+            if (previous != null && (previous.orientation != orientation || previous.revision == Long.MAX_VALUE))
+                throw PhotoProblem("La révision de calibration ne peut pas être mise à jour.")
+            StoredCalibration(previous?.id ?: UUID.randomUUID(), (previous?.revision ?: 0) + 1,
+                expected.id, expected.fingerprint.sha256, orientation, it, result.quality)
+        }
+        val updated = expected.copy(calibration = calibration)
+        commit(files, current, current.entries.map { if (it.id == expected.id) updated else it }, checkpoint)
+        updated
+    }
 
     fun remove(previous: PhotoAssociation, checkpoint: () -> Unit = {}): PhotoRemoval =
         locked { files ->
@@ -137,7 +168,8 @@ internal class PhotoStorage(
                 }
                 checkpoint()
                 val photo = PhotoAssociation(previous?.id ?: UUID.randomUUID(), subject, UUID.randomUUID(), fingerprint,
-                    image.format, image.width, image.height, previous?.added ?: Instant.now())
+                    image.format, image.width, image.height, previous?.added ?: Instant.now(), calibration = previous?.calibration)
+                if (previous?.calibration?.orientation?.let { it != image.orientation } == true) throw changedAssociation()
                 files.publish(stage, photo.filename)
                 publishedName = photo.filename
                 val cleanup = commit(files, index, index.entries.filterNot { it == previous } + photo, checkpoint, reserveNextWrite = true) {
@@ -180,12 +212,14 @@ internal class PhotoStorage(
         return readIndex(files, generation)
     }
 
-    private fun readIndex(files: PhotoFiles, generation: Long): PhotoIndex {
+    private fun readIndex(files: PhotoFiles, generation: Long, name: String = "index-$generation.bin"): PhotoIndex {
         try {
-            files.open("index-$generation.bin", READ).use { channel ->
+            files.open(name, READ).use { channel ->
                 if (channel.size() > INDEX_LIMIT) throw PhotoProblem("L’index photo dépasse la taille admise.")
                 val input = DataInputStream(Channels.newInputStream(channel))
-                if (input.readInt() != INDEX_MAGIC || input.readInt() != INDEX_VERSION) {
+                val magic = input.readInt()
+                val version = input.readInt()
+                if (magic != INDEX_MAGIC || version !in 1..INDEX_VERSION) {
                     throw PhotoProblem("Version de l’espace photo non reconnue.")
                 }
                 val workspace = input.uuid()
@@ -207,7 +241,8 @@ internal class PhotoStorage(
                     require(width in 1..12_000 && height in 1..12_000 && width.toLong() * height <= 48_000_000)
                     val added = Instant.parse(input.readUTF())
                     val role = PhotoRole.valueOf(input.readUTF())
-                    PhotoAssociation(id, subject, mediaId, PhotoFingerprint(photoHash, length), format, width, height, added, role)
+                    val photo = PhotoAssociation(id, subject, mediaId, PhotoFingerprint(photoHash, length), format, width, height, added, role)
+                    if (version == 1) photo else photo.copy(calibration = input.calibration(photo))
                 }
                 require(input.read() == -1)
                 require(entries.map { it.id }.toSet().size == size && entries.map { it.mediaId }.toSet().size == size)
@@ -248,6 +283,7 @@ internal class PhotoStorage(
                 while (buffer.hasRemaining()) out.write(buffer)
                 out.force(true)
             }
+            if (readIndex(files, next.generation, stage) != next) throw PhotoProblem("La génération préparée est invalide.")
             beforeIndexPublish()
             checkpoint()
             files.publish(stage, "index-${next.generation}.bin")
@@ -284,9 +320,11 @@ internal class PhotoStorage(
                 out.writeInt(entry.height)
                 out.writeUTF(entry.added.toString())
                 out.writeUTF(entry.role.name)
+                out.calibration(entry.calibration)
             }
         }
-        return bytes.toByteArray().also { check(it.size <= INDEX_LIMIT) }
+        if (bytes.size() > INDEX_LIMIT) throw PhotoProblem("L’index photo dépasse la taille admise.")
+        return bytes.toByteArray()
     }
 
     private fun cleanupCandidates(files: PhotoFiles, index: PhotoIndex): List<String> {
@@ -328,10 +366,11 @@ internal class PhotoStorage(
 
 private fun Map<String, PhotoCopyRemoval>.pendingCount() = values.count { it == PhotoCopyRemoval.PENDING }
 private fun PhotoIndex.after(subject: PhotoEnd) = entries.firstOrNull { it.subject == subject && it.role == PhotoRole.AFTER }
+private fun changedAssociation() = PhotoProblem("L’association a changé. Rouvrez la vue photo.")
 private fun busyWorkspace() = PhotoProblem("L’espace photo est utilisé par une autre instance. Réessayez.")
 private fun stageName() = "staged-${UUID.randomUUID()}.tmp"
-private fun DataInputStream.uuid() = UUID(readLong(), readLong())
-private fun DataOutputStream.uuid(id: UUID) {
+internal fun DataInputStream.uuid() = UUID(readLong(), readLong())
+internal fun DataOutputStream.uuid(id: UUID) {
     writeLong(id.mostSignificantBits)
     writeLong(id.leastSignificantBits)
 }
