@@ -37,6 +37,15 @@ internal data class CalibrationDraft(
     val identifiedSquare: Boolean = false,
     val marks: Map<Landmark, PhotoPoint> = emptyMap(),
 ) {
+    val landmarks get() = method.fit + controlMarks
+
+    fun place(mark: Landmark, point: PhotoPoint, size: PixelSize): CalibrationDraft {
+        if (mark !in landmarks || !size.contains(point)) return this
+        return copy(marks = marks + (mark to point))
+    }
+
+    fun nextMark(current: Landmark) = landmarks.firstOrNull { it !in marks } ?: current
+
     fun rotate() = copy(turns = (turns + 1) % 4, marks = marks - controlMarks.toSet())
 }
 

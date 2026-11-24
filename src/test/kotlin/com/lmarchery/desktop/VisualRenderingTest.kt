@@ -463,6 +463,38 @@ class VisualRenderingTest {
         } finally { scene.close() }
     }
 
+    @Test fun calibratedCanvasMapsPointerToOrientedOriginalAndUsesExactProfile(): Unit = runBlocking {
+        val raster = java.awt.image.BufferedImage(160, 100, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        val layer = PhotoLayer(previewBitmap(raster), PhotoPoint(0.0,0.0), 1)
+        val target = ClassicTargetFixtures.classic40.copy(isBuiltIn = false, xRingEnabled = false,
+            innerTenRadiusNormalized = 0f, zones = listOf(TargetZone(10,0f,.6f,"inner","#ffffff"),
+                TargetZone(1,.6f,1f,"outer","#555555")))
+        val draft = CalibrationDraft(marks = mapOf(Landmark.CENTER to PhotoPoint(80.0,50.0),
+            Landmark.RIGHT to PhotoPoint(120.0,50.0)))
+        val alignment = assessCalibration(draft,PixelSize(160,100))
+        var overlay by mutableStateOf(false)
+        var rectified by mutableStateOf(false)
+        var point: PhotoPoint? = null
+        val view = PhotoViewport(PixelSize(160,100),PixelSize(320,320),PhotoPoint(80.0,50.0),2.0,1)
+        val scene = ImageComposeScene(320,320,Density(1f),coroutineContext = coroutineContext) {
+            if (rectified) RectifiedCanvas(layer.bitmap,target,overlay)
+            else CalibrationCanvas(view,layer,null,target,alignment,draft,Landmark.CENTER,overlay,
+                { point = it }, { _,_ -> }, {})
+        }
+        try {
+            frame(scene).close()
+            tap(scene, 200f, 240f)
+            assertEquals(PhotoPoint(100.0,40.0), point)
+            rectified = true
+            val plain = render(scene, "calibration-redressee")
+            overlay = true
+            val rings = render(scene, "calibration-profil-personnalise")
+            // A .6 radius occupies 96 px in this square. No other inner rings belong to this profile.
+            assertTrue((254..258).any { rings.getRGB(it,160) != plain.getRGB(it,160) })
+            assertEquals(plain.getRGB(224,160), rings.getRGB(224,160))
+        } finally { scene.close() }
+    }
+
     private fun combinedExploration(directory: Path): Triple<OpenedArchive, ExplorerCatalog, AppliedExploration> {
         val recipe = recipeArchive()
         val codec = ArchiveV4JsonCodec()

@@ -64,6 +64,21 @@ class PhotoCalibrationTest {
         assertNull(PlaneTransform(1.0,0.0,0.0,0.0,1.0,0.0,2.0,0.0).project(PhotoPoint(-.5,0.0)))
     }
 
+    @Test fun switchingMethodAdvancesOnlyThroughLandmarksOfTheCurrentDraft() {
+        var draft = CalibrationDraft(CalibrationMethod.PERSPECTIVE)
+        var mark = draft.method.fit.first()
+        val visited = mutableListOf<Landmark>()
+        repeat(6) {
+            visited += mark
+            draft = draft.place(mark, camera(mark.plane, .6), size)
+            mark = draft.nextMark(mark)
+        }
+        assertEquals(CalibrationMethod.PERSPECTIVE.fit + controlMarks, visited)
+        assertSame(draft, draft.place(Landmark.CENTER, camera(Landmark.CENTER.plane, .6), size))
+        assertEquals(CalibrationQuality.DRAFT, assessCalibration(draft,size).quality)
+        assertEquals(CalibrationQuality.CHECKED, assessCalibration(draft.copy(identifiedSquare = true),size).quality)
+    }
+
     @Test fun displayRotationZoomAndPanKeepOriginalPixelCoordinates() {
         val center = PhotoPoint(2137.25, 3041.75)
         for (turns in 0..3) for (zoom in listOf(1.0, 3.2, 32.0)) {

@@ -34,6 +34,7 @@ internal data class PhotoFingerprint(val sha256: String, val length: Long)
 internal data class PhotoImage(
     val format: PhotoFormat, val width: Int, val height: Int, val pixels: BufferedImage,
     val orientation: PhotoOrientation, val origin: PhotoPoint, val sample: Int,
+    val coverage: PixelRegion = orientation.size(PixelSize(width, height)).let { PixelRegion(0, 0, it.width - 1, it.height - 1) },
 ) {
     val orientedSize get() = orientation.size(PixelSize(width, height))
 }
@@ -111,7 +112,7 @@ internal fun decodePhoto(
             val last = orientation.orient(PhotoPoint((area.left + (pixels.width - 1) * sample).toDouble(),
                 (area.top + (pixels.height - 1) * sample).toDouble()), raw)
             PhotoImage(format, width, height, orientation.orientRaster(pixels), orientation,
-                PhotoPoint(minOf(first.x, last.x), minOf(first.y, last.y)), sample)
+                PhotoPoint(minOf(first.x, last.x), minOf(first.y, last.y)), sample, rect)
         }
     } catch (error: IOException) {
         throw PhotoProblem((error as? PhotoProblem)?.message ?: "La photo est tronquée ou illisible.")

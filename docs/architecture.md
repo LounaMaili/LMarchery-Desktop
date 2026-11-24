@@ -92,6 +92,11 @@ calibration, les annotations et les décisions sportives ont des responsabilité
 distinctes. Voir l’[ADR 009](adr/009-photos-calibration-manuelle-d3.md) pour la
 portabilité, les bornes de décodage et les conditions du redressement.
 
+L’éditeur D3b passe au calcul géométrique indépendant les repères de la photo
+orientée. Le lecteur régional fournit des pixels bornés et leur position dans
+l’original. Le stockage privé v2 rattache la révision à l’association et à
+l’empreinte de l’image. [ADR 010](adr/010-calibration-photo-d3b.md)
+
 ## Connexion temps réel — phase ultérieure
 
 Architecture candidate : **desktop hôte local de session**, Android client opt-in, découverte/appairage utilisateur, authentification mutuelle ou jetons courts à portée limitée, transport chiffré lorsqu'exposé au-delà d'un contexte local de confiance, révocation et contrôles de consentement du coach.

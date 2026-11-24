@@ -27,6 +27,11 @@ class PhotoRectificationTest {
         val clipped = rectifyPhoto(photo,PlaneTransform(90.0,0.0,10.0,0.0,90.0,10.0),80)
         assertEquals(0, clipped.getRGB(0,0))
         assertNotEquals(0, clipped.getRGB(79,79))
+        val patch = photo.copy(pixels = image.getSubimage(90,90,21,21), origin = PhotoPoint(90.0,90.0),
+            coverage = PixelRegion(90,90,110,110))
+        val patchView = rectifyPhoto(patch, transform, 80)
+        assertEquals(0, patchView.getRGB(10,10))
+        assertNotEquals(0, patchView.getRGB(40,40))
         assertFailsWith<CancellationException> { rectifyPhoto(photo,transform) { throw CancellationException() } }
         assertFailsWith<IllegalArgumentException> { rectifyPhoto(photo,transform,4096) }
     }

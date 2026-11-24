@@ -452,7 +452,7 @@ private fun SessionScreen(
     }
     photoEnd?.let { row ->
         PhotoDialog(window, session.archive.photoEnd(session.header.uuid, row.end.uuid),
-            session.archive.filename, row.end.index) { photoEnd = null }
+            session.archive.filename, row.end.index, row.configuration.targetType) { photoEnd = null }
     }
 }
 

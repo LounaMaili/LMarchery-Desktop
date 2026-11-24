@@ -75,6 +75,39 @@ class PhotoRegionTest {
         }
     }
 
+    @Test fun mirroredAndRotatedSubsampledCropsKeepTheOriginalSamplingPhase() {
+        val raster = BufferedImage(2103, 21, BufferedImage.TYPE_INT_RGB)
+        for (y in 0 until 21) for (x in 0 until 2103)
+            raster.setRGB(x,y, ((x % 251) shl 16) or ((y*11) shl 8) or (x % 173))
+        val encoded = ByteArrayOutputStream().also { ImageIO.write(raster, "jpeg", it) }.toByteArray()
+        val reference = ImageIO.read(encoded.inputStream())
+        for (tag in listOf(2, 7)) {
+            val segment = exif(tag, ByteOrder.LITTLE_ENDIAN)
+            val path = dir.resolve("phase-$tag.jpg")
+            DataOutputStream(Files.newOutputStream(path)).use {
+                it.writeShort(0xffd8)
+                it.writeShort(0xffe1)
+                it.writeShort(segment.size + 2)
+                it.write(segment)
+                it.write(encoded, 2, encoded.size - 2)
+            }
+            val rect = if (tag == 2) PixelRegion(20,1,2100,18) else PixelRegion(1,20,18,2100)
+            FileChannel.open(path,READ).use { channel ->
+                val tile = decodePhoto(channel, region = rect)
+                assertEquals(3, tile.sample)
+                assertEquals(rect,tile.coverage)
+                assertEquals(if (tag == 2) 21.0 else 3.0, tile.origin.x)
+                for (y in 0 until tile.pixels.height) for (x in 0 until tile.pixels.width) {
+                    val ox = tile.origin.x.toInt() + x*3
+                    val oy = tile.origin.y.toInt() + y*3
+                    val rawX = 2102 - if (tag == 2) ox else oy
+                    val rawY = if (tag == 2) oy else 20 - ox
+                    assertEquals(reference.getRGB(rawX,rawY),tile.pixels.getRGB(x,y))
+                }
+            }
+        }
+    }
+
     @Test fun truncatedOrInvalidOrientationCannotSilentlyMirrorThePhoto() {
         assertFailsWith<PhotoProblem> { jpegOrientation(exif(9, ByteOrder.LITTLE_ENDIAN)) }
         assertFailsWith<PhotoProblem> { jpegOrientation(exif(1, ByteOrder.BIG_ENDIAN).copyOf(16)) }

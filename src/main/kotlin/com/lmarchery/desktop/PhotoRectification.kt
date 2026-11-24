@@ -18,13 +18,13 @@ internal fun rectifyPhoto(image: PhotoImage, planeToImage: PlaneTransform, side:
     val output = BufferedImage(side, side, BufferedImage.TYPE_INT_ARGB)
     val pixels = (output.raster.dataBuffer as DataBufferInt).data
     val step = 2.0 / side
-    val size = image.orientedSize
+    val coverage = image.coverage
     for (row in 0 until side) {
         checkpoint()
         val y = (row + 0.5) * step - 1
         for (col in 0 until side) {
             planeToImage.project((col + 0.5) * step - 1, y) { px, py ->
-                if (px >= -0.5 && py >= -0.5 && px < size.width - 0.5 && py < size.height - 0.5) {
+                if (px >= coverage.left - .5 && py >= coverage.top - .5 && px < coverage.right + .5 && py < coverage.bottom + .5) {
                     val ix = floor((px - image.origin.x) / image.sample + 0.5).toInt()
                     val iy = floor((py - image.origin.y) / image.sample + 0.5).toInt()
                     // A clipped last sample may be up to one subsampling step from the edge.

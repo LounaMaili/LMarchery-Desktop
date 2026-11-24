@@ -34,6 +34,8 @@ Le [cadrage D3 proposé](adr/009-photos-calibration-manuelle-d3.md) séquence
 D3a pour l’association et le stockage local, D3b pour la calibration et
 le redressement, puis D3c pour les vues additionnelles et la qualification
 Fedora/Windows. Le lecteur sportif V1 à V4 reste le point d’entrée.
+D3b couvre l’édition frontale et oblique, les contrôles indépendants, le détail
+par région et la reprise de la calibration. [ADR 010](adr/010-calibration-photo-d3b.md)
 
 Voir [ADR 001 — Vues D2](adr/001-vues-analyse-d2.md),
 [ADR 002 — Comparaison de séances](adr/002-comparaison-seances-d2b.md),
