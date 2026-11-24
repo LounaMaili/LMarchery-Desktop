@@ -13,6 +13,7 @@ import java.nio.file.StandardOpenOption.*
 import java.time.Instant
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 internal data class PhotoEnd(val archiveHash: String, val archiveSize: Int, val archiveVersion: Int, val session: UUID, val end: UUID)
 internal enum class PhotoRole { AFTER, BEFORE, ADDITIONAL }
@@ -40,6 +41,7 @@ private const val RECORD_LIMIT = 4096
 private val generationPattern = Regex("index-([1-9][0-9]{0,18})\\.bin")
 private val storedMedia = Regex("media-[0-9a-f-]{36}\\.(jpg|png)")
 private val temporary = Regex("staged-[0-9a-f-]{36}\\.tmp")
+private val activeWorkspaces = ConcurrentHashMap.newKeySet<Path>()
 
 private data class PhotoIndex(val workspace: UUID, val generation: Long, val entries: List<PhotoAssociation>)
 
@@ -130,16 +132,22 @@ internal class PhotoStorage(
     }
 
     private fun <T> locked(action: (PhotoFiles) -> T): T = PhotoFiles.open(root).use { files ->
-        files.open("workspace.lock", WRITE, CREATE).use { channel ->
-            val lock = try {
-                channel.tryLock()
-            } catch (_: OverlappingFileLockException) {
-                null
-            } ?: throw PhotoProblem("L’espace photo est utilisé par une autre instance. Réessayez.")
-            lock.use {
-                files.scanLocked()
-                action(files)
+        // On POSIX, closing a second channel to the lock file can release the JVM's first lock.
+        if (!activeWorkspaces.add(files.root)) throw busyWorkspace()
+        try {
+            files.open("workspace.lock", WRITE, CREATE).use { channel ->
+                val lock = try {
+                    channel.tryLock()
+                } catch (_: OverlappingFileLockException) {
+                    null
+                } ?: throw busyWorkspace()
+                lock.use {
+                    files.scanLocked()
+                    action(files)
+                }
             }
+        } finally {
+            activeWorkspaces.remove(files.root)
         }
     }
 
@@ -291,6 +299,7 @@ internal class PhotoStorage(
 }
 
 private fun PhotoIndex.after(subject: PhotoEnd) = entries.firstOrNull { it.subject == subject && it.role == PhotoRole.AFTER }
+private fun busyWorkspace() = PhotoProblem("L’espace photo est utilisé par une autre instance. Réessayez.")
 private fun stageName() = "staged-${UUID.randomUUID()}.tmp"
 private fun DataInputStream.uuid() = UUID(readLong(), readLong())
 private fun DataOutputStream.uuid(id: UUID) {

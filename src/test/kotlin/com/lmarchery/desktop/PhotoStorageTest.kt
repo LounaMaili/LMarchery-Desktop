@@ -131,6 +131,40 @@ class PhotoStorageTest {
         assertNotNull(storage.attach(other, source).association)
     }
 
+    @EnabledOnOs(OS.LINUX)
+    @Test fun `a rejected local contender does not release the lock for another JVM`() {
+        val probe = Files.writeString(directory.resolve("LockProbe.java"), """
+            import java.nio.channels.FileChannel;
+            import java.nio.file.Path;
+            import static java.nio.file.StandardOpenOption.WRITE;
+
+            class LockProbe {
+                public static void main(String[] args) throws Exception {
+                    try (var file = FileChannel.open(Path.of(args[0]), WRITE);
+                         var lock = file.tryLock()) {
+                        System.out.println(lock == null ? "held" : "free");
+                    }
+                }
+            }
+        """.trimIndent())
+        val source = photo("source.png", "png")
+        val writer = PhotoStorage(root, beforeIndexPublish = {
+            assertFailsWith<PhotoProblem> { storage.read(subject) }
+            val javaExecutable = Path.of(System.getProperty("java.home"), "bin", "java")
+            val process = ProcessBuilder(javaExecutable.toString(), probe.toString(), root.resolve("workspace.lock").toString())
+                .redirectErrorStream(true).start()
+            try {
+                assertTrue(process.waitFor(20, java.util.concurrent.TimeUnit.SECONDS))
+                val result = process.inputStream.bufferedReader().use { it.readLines() }
+                assertEquals(0, process.exitValue(), result.joinToString("\n"))
+                assertEquals("held", result.last())
+            } finally {
+                if (process.isAlive) process.destroyForcibly()
+            }
+        })
+        assertNotNull(writer.attach(subject, source).association)
+    }
+
     @Test fun `quota refuses an incomplete write and reserves room for removal`() {
         val source = photo("source.png", "png")
         val limited = PhotoStorage(root, Files.size(source) + 700)
