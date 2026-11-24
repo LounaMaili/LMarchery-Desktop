@@ -84,7 +84,13 @@ D1 présente score, volées et flèches actives par statut, moyennes par flèche
 
 ## Photos et données associées
 
-Photographies stockées en fichiers binaires distincts, identifiants d'association, checksum, résolution/mime validés, bornes taille/décodage ; jamais de chemin absolu privé incorporé dans une archive portable. Vues originales/cadrages/calibrations/propositions algorithmiques séparées des décisions humaines confirmées. Pas de reconnaissance promise avant essais.
+Le cadrage D3 propose un espace local privé avec fichiers binaires séparés et
+associations liées à l’empreinte de l’archive sportive. La calibration manuelle
+part du profil exact de la volée et conserve les repères pour la réouverture.
+Le lecteur V1 à V4 continue d’utiliser le moteur JVM épinglé. L’image, la
+calibration, les annotations et les décisions sportives ont des responsabilités
+distinctes. Voir l’[ADR 009](adr/009-photos-calibration-manuelle-d3.md) pour la
+portabilité, les bornes de décodage et les conditions du redressement.
 
 ## Connexion temps réel — phase ultérieure
 
