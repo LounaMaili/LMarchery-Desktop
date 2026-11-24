@@ -202,7 +202,7 @@ private fun <T> SelectMenu(label: String, value: T, options: List<T>, name: (T) 
 }
 
 @Composable
-private fun CalibrationViews(
+internal fun CalibrationViews(
     modifier: Modifier, source: CalibrationSource, base: PhotoLayer, size: PixelSize, target: TargetType,
     draft: CalibrationDraft, alignment: Alignment, mark: Landmark, rectified: Boolean, overlay: Boolean,
     place: (PhotoPoint) -> Unit, onError: (String) -> Unit, rotate: () -> Unit,
@@ -220,18 +220,22 @@ private fun CalibrationViews(
         else -> null
     }
     var detail by remember(source, region, corrected) { mutableStateOf<PhotoLayer?>(null) }
-    var result by remember(source, transform, corrected) { mutableStateOf<ImageBitmap?>(null) }
-    var loading by remember { mutableStateOf(false) }
-    LaunchedEffect(source, region, corrected, if (corrected) transform else null) {
-        loading = region != null
-        if (region == null) return@LaunchedEffect
+    // Keep one verified 512 px result across view changes. A new source or fit invalidates it immediately.
+    var result by remember(source, transform) { mutableStateOf<ImageBitmap?>(null) }
+    val requestTransform = if (corrected) transform else null
+    var loading by remember(source, region, corrected, requestTransform) { mutableStateOf(false) }
+    LaunchedEffect(source, region, corrected, requestTransform) {
+        if (region == null || (corrected && result != null)) return@LaunchedEffect
+        loading = true
         try {
             delay(140)
             photoTask { check ->
                 val tile = source.region(region, check)
                 if (corrected) null to previewBitmap(rectifyPhoto(tile, transform!!, checkpoint = check), check)
                 else tile.layer(check) to null
-            }.let { (layer, square) -> detail = layer; result = square }
+            }.let { (layer, square) ->
+                if (corrected) result = square else detail = layer
+            }
         } catch (error: IOException) {
             onError((error as? PhotoProblem)?.message ?: "La région ne peut pas être lue.")
         } catch (_: SecurityException) {

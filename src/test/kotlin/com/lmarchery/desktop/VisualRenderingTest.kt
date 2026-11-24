@@ -495,6 +495,62 @@ class VisualRenderingTest {
         } finally { scene.close() }
     }
 
+    @Test fun rectifiedViewReusesOnlyTheCurrentPhotoAndFit(@TempDir directory: Path): Unit = runBlocking {
+        fun solid(color: Int) = java.awt.image.BufferedImage(120,120,java.awt.image.BufferedImage.TYPE_INT_RGB).apply {
+            setRGB(0,0,120,120,IntArray(120*120) { color },0,120)
+        }
+        val store = PhotoStorage(directory.resolve("private"))
+        val key = PhotoEnd("a".repeat(64), 42, 4, java.util.UUID.randomUUID(), java.util.UUID.randomUUID())
+        fun source(name: String, color: Int): CalibrationSource {
+            val path = directory.resolve(name)
+            ImageIO.write(solid(color),"png",path.toFile())
+            val photo = store.attach(key.copy(end = java.util.UUID.randomUUID()),path).association!!
+            return store.calibrationSource(photo,PhotoOrientation.NORMAL,path)!!
+        }
+        val green = 0xff21a532.toInt()
+        val blue = 0xff18339c.toInt()
+        val red = 0xffba2325.toInt()
+        val first = source("one.png",green)
+        val second = source("two.png",blue)
+        var current by mutableStateOf(first)
+        var rectified by mutableStateOf(true)
+        var error: String? = null
+        val size = PixelSize(120,120)
+        val base = PhotoLayer(previewBitmap(solid(red)),PhotoPoint(0.0,0.0),1)
+        var draft by mutableStateOf(CalibrationDraft(marks = mapOf(Landmark.CENTER to PhotoPoint(60.0,60.0),
+            Landmark.RIGHT to PhotoPoint(90.0,60.0))))
+        val scene = ImageComposeScene(360,260,Density(1f),coroutineContext = coroutineContext) {
+            val fit = androidx.compose.runtime.remember(draft) { assessCalibration(draft,size) }
+            DesktopTheme { CalibrationViews(Modifier.fillMaxSize(),current,base,size,ClassicTargetFixtures.classic40,
+                draft,fit,Landmark.CENTER,rectified,false,{}, { error = it }, {}) }
+        }
+        suspend fun awaitColor(color: Int) = withTimeout(10_000L) {
+            while (true) {
+                val bytes = frame(scene).use { it.encodeToData()!!.use { data -> data.bytes } }
+                if (ImageIO.read(ByteArrayInputStream(bytes)).getRGB(155,80) == color) break
+                delay(15)
+            }
+        }
+        try {
+            awaitColor(green)
+            rectified = false
+            awaitColor(red)
+            first.close()
+            rectified = true
+            awaitColor(green)
+            delay(200)
+            assertNull(error)
+            current = second
+            awaitColor(blue)
+            second.close()
+            draft = draft.copy(marks = draft.marks + (Landmark.RIGHT to PhotoPoint(94.0,60.0)))
+            withTimeout(10_000L) {
+                while (error == null) { frame(scene).close(); delay(15) }
+            }
+            awaitColor(0xff24282b.toInt())
+        } finally { scene.close(); first.close(); second.close() }
+    }
+
     private fun combinedExploration(directory: Path): Triple<OpenedArchive, ExplorerCatalog, AppliedExploration> {
         val recipe = recipeArchive()
         val codec = ArchiveV4JsonCodec()
