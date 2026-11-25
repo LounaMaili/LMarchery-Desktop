@@ -33,7 +33,7 @@ Qualifier le paquet Windows et la recette graphique séparément de la CI.
 Le [cadrage D3 proposé](adr/009-photos-calibration-manuelle-d3.md) séquence
 D3a pour l’association et le stockage local, D3b pour la calibration et
 le redressement, puis D3c pour les vues additionnelles et la qualification
-Fedora/Windows. Le lecteur sportif V1 à V4 reste le point d’entrée.
+Fedora/Windows. Le lecteur V1 à V8 reste le point d’entrée. Les données de lieux, de météo et d’orientation sont consultables depuis la séance. [ADR 012](adr/012-archives-v5-v8.md)
 D3b couvre l’édition frontale et oblique, les contrôles indépendants, le détail
 par région et la reprise de la calibration. [ADR 010](adr/010-calibration-photo-d3b.md)
 D3c organise les vues de chaque volée dans l’index privé v3. Chaque vue possède ses propres repères, sa calibration et un affichage facultatif des impacts actifs archivés. [ADR 011](adr/011-vues-et-annotations-photo.md)

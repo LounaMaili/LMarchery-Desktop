@@ -157,7 +157,7 @@ private fun DesktopReader(window: JFrame, initialFile: String?) {
             MessagePanel(failure.rejection.message, failure.rejection.diagnostic())
         } else {
             MessagePanel("Consulter une sauvegarde",
-                "Ouvrez un fichier JSON LMarchery V1 à V4 pour retrouver les séances, les volées et les scores enregistrés.")
+                "Ouvrez un fichier JSON LMarchery V1 à V8 pour retrouver les séances, les volées et les scores enregistrés.")
         }
     }
 }
@@ -203,6 +203,8 @@ private fun ArchiveScreen(window: JFrame, primary: OpenedArchive, secondary: Ope
     var groupingDisplay by remember { mutableStateOf(GroupingDisplay()) }
     val explorer = remember(primary, secondary) { ExplorerViewState() }
     var explorerLocation by remember(primary, secondary) { mutableStateOf(ExplorerLocation.CLOSED) }
+    var showEnvironment by remember(tab) { mutableStateOf(false) }
+    if (showEnvironment) ArchiveEnvironmentDialog(tab.archive, tab.selected) { showEnvironment = false }
     val same = tab.pairFromCurrent()
     val cross = a.crossChoice?.let { left -> b?.crossChoice?.let { right -> ArchiveComparison(left, right) } }
     val sameOption = ComparisonMode.SAME.takeIf { same != null }
@@ -246,6 +248,9 @@ private fun ArchiveScreen(window: JFrame, primary: OpenedArchive, secondary: Ope
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("JSON V${tab.archive.version} · ${tab.archive.entries.size} séance(s) · Lecture seule",
                     style = MaterialTheme.typography.bodySmall, color = quiet)
+                if (tab.archive.environment != null) {
+                    OutlinedButton(onClick = { showEnvironment = true }) { Text("Lieux et météo…") }
+                }
                 if (explorerLocation != ExplorerLocation.EXPLORER && (available != null || comparison != null)) {
                     OutlinedButton(onClick = {
                         if (comparison != null) mode = null else available?.let(::enter)

@@ -1,6 +1,6 @@
 # Architecture initiale — LMarchery Desktop
 
-**Statut D1 / D2g.** Le lecteur Desktop présente les blasons, les traces, la progression, les comparaisons et les sélections historiques. Les vues de groupement consomment le moteur JVM partagé. Les phases Photo et Live restent à l’étude.
+**Statut D1 à D3c.** Le lecteur Desktop présente les blasons, les traces, la progression, les comparaisons et les sélections historiques. Les vues de groupement consomment le moteur JVM partagé. Les photos sont conservées dans l’espace privé Desktop.
 
 ## Objectif produit
 
@@ -54,7 +54,7 @@ Les effectifs et pourcentages proviennent du moteur pour chaque archive. Voir
 ## Cœur partagé et reproductibilité
 
 D1 part de la tête `a3d71d58c1ed83f3136f6cfadb8cd9230727ea86` de la [PR Desktop #1](https://github.com/LounaMaili/LMarchery-Desktop/pull/1). Le sous-module `shared/lmarchery` et `gradle/lmarchery-core.ref` fixent le cœur à
-[`87f69eca7ffcd7996b89b35565679421cd8499ff`](https://github.com/LounaMaili/LMarchery/commit/87f69eca7ffcd7996b89b35565679421cd8499ff), qui expose le groupement, les répartitions spatiales et les effectifs par zone dans `core:scoring`.
+[`0a1a5ccb2c7f788b3e07a546b86b816194441f25`](https://github.com/LounaMaili/LMarchery/commit/0a1a5ccb2c7f788b3e07a546b86b816194441f25), qui expose le groupement, les répartitions spatiales et les effectifs par zone dans `core:scoring`.
 Gradle vérifie le commit et l’état des trois modules. Le build inclut leurs scripts et sources d’origine en JVM, écrit ses produits sous `build/shared` et inscrit le SHA dans la version des JAR. Le projet Desktop utilise ses propres paramètres Gradle. Les projets Android, Room, les manifests et le SDK restent hors du build. Une mise à niveau se fait en changeant ensemble la référence de sous-module et le fichier de contrôle, puis en relançant les tests croisés. Une publication Maven versionnée pourra remplacer la compilation locale si le cœur devient un artefact distribué.
 
 Le build D1 utilise le JDK Temurin 21, [Gradle 8.10.2](https://docs.gradle.org/8.10.2/userguide/compatibility.html), [Kotlin 2.0.21](https://github.com/JetBrains/kotlin/releases/tag/v2.0.21), [Compose Multiplatform 1.7.3](https://github.com/JetBrains/compose-multiplatform/releases/tag/v1.7.3), coroutines Swing 1.9.0 et Gson 2.13.2 hérité de l’export. Le wrapper garde le checksum de distribution. Compose utilise le paquet natif de l’hôte. Les formats RPM/DEB et MSI relèvent de la distribution sur leurs systèmes respectifs.
@@ -69,12 +69,18 @@ Les composants Kotlin, Compose, Gradle et Gson publient des termes Apache 2.0, a
 | V2 | `ArchiveJsonCodec.decodeVersioned` | V1 et catalogue arcs/flèches, y compris vide | Une référence sans fiche reste opaque. Séances homogènes. |
 | V3 | `ArchiveV3JsonCodec` | Catalogue, profils complets et éditions, séances historiques ou configurables, réglages effectifs et origine de chaque volée | Le format précède les preuves d’annulation. |
 | V4 | `ArchiveV4JsonCodec` | V3 et preuves d’annulation, avec conservation des impacts, décisions et traces d’origine | Les impacts annulés restent consultables et sont exclus des statistiques actives. |
+| V5 | `ArchiveV5JsonCodec` | Sport V4, catalogue de lieux/lignes et instantanés de séance | Relevés météo absents du format. |
+| V6 | `ArchiveV6JsonCodec` | V5 et relevés météo manuels de séance ou de volées | Estimations absentes du format. |
+| V7 | `ArchiveV7JsonCodec` | V6 et estimations ou prévisions attribuées | Orientations manuelles. |
+| V8 | `ArchiveV8JsonCodec` | Sport V4, lieux, météo et mesures magnétiques d’origine avec confirmation | Médias et calibrations conservés localement. |
+
+La version JSON, l’empreinte du document et la portée sportive sont conservées séparément. [ADR 012](adr/012-archives-v5-v8.md)
 
 Les versions inconnues, les documents malformés et les graphes contradictoires sont refusés. Les archives ne contiennent pas de photos. D1 affiche les références de matériel d’une séance et leur nom si la fiche existe. Les fiches complètes et les profils non référencés restent dans le graphe consulté. Leur écran d’inventaire est prévu après D1.
 
 ## Statistiques et suites
 
-D1 présente score, volées et flèches actives par statut, moyennes par flèche et volée validées, compteurs 10, 9, X, M et flèches au maximum du profil. Les calculateurs historiques fournissent les indicateurs validés des V1/V2 lorsque leur total tient dans un Int. Les profils personnalisés aux scores plus élevés utilisent les totaux Long vérifiés du moteur contextualisé. Pour leurs maxima enregistrés et leurs volées provisoires, le moteur contextualisé reçoit la configuration homogène déclarée par la séance. Cette affectation sert au calcul, sans fabriquer de capture ni d’origine. V3/V4 utilisent `summarizeConfiguredSession` et les configurations effectivement enregistrées. Les sommes utilisent les décisions finales. X reste un indicateur.
+D1 présente score, volées et flèches actives par statut, moyennes par flèche et volée validées, compteurs 10, 9, X, M et flèches au maximum du profil. Les calculateurs historiques fournissent les indicateurs validés des V1/V2 lorsque leur total tient dans un Int. Les profils personnalisés aux scores plus élevés utilisent les totaux Long vérifiés du moteur contextualisé. Pour leurs maxima enregistrés et leurs volées provisoires, le moteur contextualisé reçoit la configuration homogène déclarée par la séance. Cette affectation sert au calcul, sans fabriquer de capture ni d’origine. V3 à V8 utilisent `summarizeConfiguredSession` et les configurations effectivement enregistrées. Les sommes utilisent les décisions finales. X reste un indicateur.
 
 - En FIXED, la capacité correspond au nombre déclaré de places multiplié par le maximum du profil pour chaque volée enregistrée de la portée.
 - En FREE, la capacité correspond au maximum des flèches actives présentes dans la portée. Pour FIXED, ce maximum est affiché séparément.
@@ -87,7 +93,7 @@ D1 présente score, volées et flèches actives par statut, moyennes par flèche
 Le cadrage D3 propose un espace local privé avec fichiers binaires séparés et
 associations liées à l’empreinte de l’archive sportive. La calibration manuelle
 part du profil exact de la volée et conserve les repères pour la réouverture.
-Le lecteur V1 à V4 continue d’utiliser le moteur JVM épinglé. L’image, la
+Le lecteur V1 à V8 continue d’utiliser le moteur JVM épinglé. L’image, la
 calibration, les annotations et les décisions sportives ont des responsabilités
 distinctes. Voir l’[ADR 009](adr/009-photos-calibration-manuelle-d3.md) pour la
 portabilité, les bornes de décodage et les conditions du redressement.
@@ -111,6 +117,6 @@ Architecture candidate : **desktop hôte local de session**, Android client opt-
 
 ## Critères de validation initiaux
 
-Fedora KDE, lancement de l’application, import V1 à V4 sur fixtures synthétiques, vérification des mêmes scores et décisions que le cœur, refus des archives incompatibles et conservation du fichier original. La CI Desktop exécute les tests et construit une distribution Linux/Windows, puis reconstruit les JAR hors ligne. Son résultat doit être vérifié sur chaque SHA. La recette graphique Windows et les mesures sur des volumes représentatifs restent à qualifier. Voir [validation-desktop.md](validation-desktop.md).
+Fedora KDE, lancement de l’application, import V1 à V8 sur fixtures synthétiques, vérification des mêmes scores et décisions que le cœur, refus des archives incompatibles et conservation du fichier original. La CI Desktop exécute les tests et construit une distribution Linux/Windows, puis reconstruit les JAR hors ligne. Son résultat doit être vérifié sur chaque SHA. La recette graphique Windows et les mesures sur des volumes représentatifs restent à qualifier. Voir [validation-desktop.md](validation-desktop.md).
 
 Voir [roadmap.md](roadmap.md).

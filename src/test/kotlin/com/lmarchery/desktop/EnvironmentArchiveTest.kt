@@ -45,6 +45,41 @@ class EnvironmentArchiveTest {
         assertEquals(4, keys.map { it.archiveHash }.distinct().size)
     }
 
+    @Test fun weatherPresentationPreservesZeroUnknownScopeAndSource() {
+        val archive = assertIs<OpenArchiveResult.Opened>(read(syntheticEnvironment(8))).archive
+        val env = assertNotNull(archive.environment)
+        val session = archive.entries.first()
+        val end = session.analysis().getOrThrow().ends.first().end
+        val observations = env.observations.getValue(session.header.uuid)
+        val observed = observations.first().describe(mapOf(end.uuid to end.index))
+        for (value in listOf("volée 1", "0.0 m/s", "rafales · valeur inconnue", "indéfinie (calme)",
+            "0.0 °C", "aucune observée", "quantité · valeur inconnue")) assertContains(observed, value)
+        assertContains(observations.last().describe(emptyMap()), "séance entière")
+        assertContains(observations.last().describe(emptyMap()), "variable")
+        val estimates = env.estimates.getValue(session.header.uuid)
+        val estimate = estimates.first().estimate.describe()
+        for (value in listOf("Estimation modélisée · Open-Meteo", "Maille · inconnue", "modèle identifié · inconnu",
+            "0.0 mm", "900 s", "hauteur · 10.0 m")) assertContains(estimate, value)
+        assertContains(estimates.last().estimate.describe(), "Prévision · Source synthétique")
+        val orientation = env.snapshots.getValue(session.header.uuid).orientation.describe()
+        assertContains(orientation, "18.0° · nord magnétique")
+        assertContains(orientation, "15.0° magnétiques")
+    }
+
+    @Test fun twoDocumentsOfSameVersionWithOnlyWeatherDifferencesHaveIndependentPhotoKeys() {
+        val original = syntheticEnvironment(8).decodeToString()
+        val revised = original.replaceFirst("\"temperatureC\": 0.0", "\"temperatureC\": 1.0")
+        assertNotEquals(original, revised)
+        val a = assertIs<OpenArchiveResult.Opened>(read(original.encodeToByteArray())).archive
+        val b = assertIs<OpenArchiveResult.Opened>(read(revised.encodeToByteArray())).archive
+        val session = a.entries.first()
+        val endId = session.analysis().getOrThrow().ends.first().end.uuid
+        assertEquals(a.sessions, b.sessions)
+        assertNotEquals(a.photoEnd(session.header.uuid, endId), b.photoEnd(session.header.uuid, endId))
+        assertEquals(0.0, a.environment!!.observations.getValue(session.header.uuid).first().temperatureC)
+        assertEquals(1.0, b.environment!!.observations.getValue(session.header.uuid).first().temperatureC)
+    }
+
     @Test fun invalidMetadataAroundValidSportNeverReplacesAnOpenArchive() {
         val accepted = assertIs<OpenArchiveResult.Opened>(read(syntheticEnvironment(8)))
         val workspace = ArchiveWorkspace(primary = accepted.archive)

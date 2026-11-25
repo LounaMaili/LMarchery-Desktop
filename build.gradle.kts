@@ -54,10 +54,10 @@ compose.desktop {
 }
 
 tasks.register<JavaExec>("writeDemoArchive") {
-    description = "Génère les archives V4 synthétiques pour les recettes graphiques."
+    description = "Génère les archives V4 et V8 synthétiques pour les recettes graphiques."
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass = "com.lmarchery.desktop.DemoArchiveKt"
-    args(listOf("d1-synthetique", "d2-recette", "d2c-archive-b").map {
+    args(listOf("d1-synthetique", "d2-recette", "d2c-archive-b", "v8-environnement").map {
         layout.buildDirectory.file("demo/$it.lmarchery.json").get().asFile.absolutePath
     })
 }

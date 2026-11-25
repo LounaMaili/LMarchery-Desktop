@@ -1,0 +1,25 @@
+# ADR 012 — Consulter les archives V5 à V8 sur Desktop
+
+## Lecture et provenance
+
+Le gitlink et `gradle/lmarchery-core.ref` épinglent ensemble le [cœur JVM qualifié](https://github.com/LounaMaili/LMarchery/commit/0a1a5ccb2c7f788b3e07a546b86b816194441f25). Depuis la révision D3c, les changements des trois modules portent sur les types de lieux et de météo, leur validation et les codecs V5 à V8. Les calculs sportifs D1/D2 et leurs dépendances JVM sont conservés. Le build Desktop inclut exclusivement `core:model`, `core:scoring` et `core:export`. La consultation utilise les données archivées hors ligne.
+
+Le lecteur soumet le même tampon borné à 16 Mio à `ArchiveDocumentDecoder` et à SHA-256. Il attend l’acceptation du document entier avant de construire une vue sportive. Une erreur dans un relevé, un instantané, une estimation ou sa relation de propriété entraîne le refus de l’ouverture. Les emplacements déjà ouverts restent disponibles. Le graphe sportif V4 est accessible dans les objets de domaine validés de V5 à V8. V7 et V8 utilisent le même agrégat Kotlin, tandis que la variante du résultat de décodage conserve la version de transport exacte. La comparaison sportive et l’explorateur gardent des origines distinctes pour deux documents aux UUID communs.
+
+## Consultation
+
+**Lieu adopté** présente la copie historique du lieu et de sa ligne, l’instant d’adoption et l’orientation effective propre à la séance. **Favoris** présente le catalogue enregistré dans cette archive, y compris ses lignes désactivées et une éventuelle nouvelle orientation. Ce catalogue est consultable même quand le document comporte zéro séance. Une séance sans instantané affiche cette absence. Le libellé libre historique du graphe sportif garde son propre affichage. [Contrat V5](https://github.com/LounaMaili/LMarchery/blob/0a1a5ccb2c7f788b3e07a546b86b816194441f25/docs/export-format-v5.md)
+
+**Relevés** indique le périmètre de chaque observation manuelle, ses instants, ses unités et la référence du nord. Une moyenne nulle exprime le calme, une mesure inconnue reste inconnue. Un constat de pluie et une quantité mesurée sont deux valeurs distinctes. Les volées désignées appartiennent à la séance vérifiée par le cœur. [Contrat V6](https://github.com/LounaMaili/LMarchery/blob/0a1a5ccb2c7f788b3e07a546b86b816194441f25/docs/export-format-v6.md)
+
+**Estimations** conserve le type (prévision ou estimation), le fournisseur, la sélection demandée, le modèle identifié, les trois dates, les points demandé et de maille, les hauteurs et l’intervalle des précipitations. L’écran cite Open-Meteo et la licence CC BY 4.0 pour les données de cette source. Les deux liens d’attribution sont statiques et leur ouverture dépend d’un clic. Aucun transport météo ni service de géolocalisation n’est configuré. [Contrat V7](https://github.com/LounaMaili/LMarchery/blob/0a1a5ccb2c7f788b3e07a546b86b816194441f25/docs/export-format-v7.md) · [ADR fournisseur](https://github.com/LounaMaili/LMarchery/blob/0a1a5ccb2c7f788b3e07a546b86b816194441f25/docs/adr/058-estimations-meteo.md)
+
+Une orientation assistée affiche la mesure magnétique d’origine, sa date, sa méthode et sa qualité, puis la valeur retenue avec son origine, sa référence et l’instant de confirmation. Les valeurs de la ligne favorite, de la ligne adoptée et de l’orientation effective restent indépendantes. Les coordonnées géographiques peuvent être sensibles et restent dans la consultation locale. La qualification utilise des données construites pour les tests. [Contrat V8](https://github.com/LounaMaili/LMarchery/blob/0a1a5ccb2c7f788b3e07a546b86b816194441f25/docs/export-format-v8.md)
+
+## Compatibilité de l’espace photo
+
+L’identité d’une association reste la combinaison du SHA-256 des octets complets, de leur longueur, de la version sportive et des UUID de séance et de volée. Deux exports sportivement égaux peuvent avoir des photos différentes. Les métadonnées des lieux et de météo restent dans leur document d’origine.
+
+L’index privé **v4** étend le domaine du champ version d’archive à 1–8. La disposition binaire des enregistrements D3c est conservée. Les générations privées v1 à v3 continuent d’exiger une version d’archive dans 1–4. La lecture seule laisse la génération intacte. Une écriture utilise v3 si toutes les associations concernent V1 à V4 et v4 dès qu’au moins une association exige V5 à V8. Le verrou, la publication atomique et la relecture avant nettoyage s’appliquent aussi à cette transition. Les identités, calibrations, annotations, rôles et positions dans la liste sont recopiés.
+
+**Retour vers D3c.** Avec un index v4, l’ancien client refuse l’ouverture de tout l’espace photo, y compris des vues V1 à V4, et préserve les fichiers. Après retrait explicite dans le nouveau client de la dernière association à une archive V5–V8, la génération redevient lisible par D3c. Les versions D3a/D3b ont leurs propres plafonds d’index privé. L’ouverture d’une nouvelle archive seule ne déclenche aucune migration. [Stockage des vues D3c](011-vues-et-annotations-photo.md)
