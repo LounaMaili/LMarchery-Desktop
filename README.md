@@ -1,7 +1,7 @@
 # LMarchery Desktop
 
 Client Linux et Windows de consultation des séances de [LMarchery](https://github.com/LounaMaili/LMarchery).
-Le lecteur ouvre les sauvegardes JSON V1 à V4 et présente les scores et statistiques hors ligne. Le premier lot D2 ajoute les blasons, les traces et la progression par configuration exacte.
+Le lecteur ouvre les sauvegardes JSON V1 à V8 et présente les scores et statistiques hors ligne. Le premier lot D2 ajoute les blasons, les traces et la progression par configuration exacte.
 
 ## Construire et lancer
 
@@ -34,6 +34,10 @@ Les archives personnelles restent hors du dépôt Git. Les tests versionnés uti
 - [Architecture et compatibilité des archives](docs/architecture.md)
 - [Feuille de route](docs/roadmap.md)
 - [Étude du résumé statistique Android](docs/statistiques-android.md)
+
+## Lieux et météo
+
+Pour une archive V5 à V8, sélectionner une séance puis **Lieux et météo…**. **Lieu adopté** montre son instantané et **Favoris** le catalogue du document. **Relevés** apparaît à partir de V6 et **Estimations** à partir de V7. En V8, une orientation confirmée conserve la mesure d’origine. Les coordonnées géographiques restent dans le fichier ouvert et la consultation fonctionne hors ligne. [Matrice de compatibilité](docs/architecture.md#compatibilité-des-archives)
 
 ## Photos et repères d’une volée
 

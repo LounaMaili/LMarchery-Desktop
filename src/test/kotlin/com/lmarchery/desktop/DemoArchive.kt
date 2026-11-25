@@ -180,6 +180,7 @@ fun main(args: Array<String>) {
     Files.createDirectories(file.parent)
     val codec = ArchiveV4JsonCodec()
     Files.write(file, codec.encode(syntheticV4()))
+    args.getOrNull(3)?.let { Files.write(Path.of(it), syntheticEnvironment(8)) }
     args.getOrNull(1)?.let {
         val recipe = recipeArchive()
         Files.write(Path.of(it), codec.encode(recipe))

@@ -182,8 +182,8 @@ private fun ComparisonResults(
             Panel {
                 Text("Même UUID de séance dans les deux archives", style = MaterialTheme.typography.titleSmall)
                 Text(when (relation) {
-                    RepeatedSessionUuid.EQUAL_CONTENT -> "Les instantanés de séance sont égaux. Chaque résultat reste associé à son archive."
-                    RepeatedSessionUuid.DIFFERENT_CONTENT -> "Les instantanés de séance diffèrent. Chaque résultat conserve son propre contenu."
+                    RepeatedSessionUuid.EQUAL_CONTENT -> "Le contenu sportif de la séance est identique. Chaque résultat reste associé à son archive."
+                    RepeatedSessionUuid.DIFFERENT_CONTENT -> "Le contenu sportif de la séance diffère. Chaque résultat conserve son propre contenu."
                     RepeatedSessionUuid.DIFFERENT_REPRESENTATION -> "Les formats représentent cette séance différemment. Chaque résultat conserve les données de son archive."
                 }, style = MaterialTheme.typography.bodyMedium)
             }

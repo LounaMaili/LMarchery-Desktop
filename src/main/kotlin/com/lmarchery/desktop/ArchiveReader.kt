@@ -9,6 +9,11 @@ import com.lmarchery.core.model.session.Session
 import com.lmarchery.core.scoring.archive.TargetProfileSnapshot
 import com.lmarchery.core.scoring.configured.ConfiguredSession
 import com.lmarchery.core.scoring.mixed.MixedScoringException
+import com.lmarchery.core.model.place.ShootingPlaces
+import com.lmarchery.core.model.weather.WeatherObservation
+import com.lmarchery.core.model.weather.SessionEstimate
+import com.lmarchery.core.scoring.archive.v4.DomainArchiveV4
+import com.lmarchery.core.scoring.archive.v5.DomainArchiveV5
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -78,9 +83,11 @@ internal class OpenedArchive(
     private val length: Int,
 ) {
     val filename: String get() = path.fileName.toString()
-    val version: Int
-    val sessions: List<SessionSource>
-    val catalog: EquipmentCatalog?
+    private val contents = document.contents()
+    val version get() = contents.version
+    val sessions get() = contents.sessions
+    val catalog get() = contents.catalog
+    val environment get() = contents.environment
     val entries: List<ArchiveSession> by lazy { sessions.map { ArchiveSession(this, it) } }
     private val analyses = LinkedHashMap<String, Result<SessionAnalysis>>(3, 0.75f, true)
 
@@ -99,31 +106,42 @@ internal class OpenedArchive(
         return result
     }
 
-    init {
-        when (document) {
-            is ArchiveDocumentRead.V1 -> {
-                version = 1
-                sessions = legacySources(document.archive.sessions, document.archive.profiles)
-                catalog = null
-            }
-            is ArchiveDocumentRead.V2 -> {
-                version = 2
-                sessions = legacySources(document.archive.sessions, document.archive.profiles)
-                catalog = EquipmentCatalog(document.archive.bows, document.archive.arrowSets)
-            }
-            is ArchiveDocumentRead.V3 -> {
-                version = 3
-                sessions = document.archive.sessions.map(SessionSource::Configured)
-                catalog = EquipmentCatalog(document.archive.bows, document.archive.arrowSets)
-            }
-            is ArchiveDocumentRead.V4 -> {
-                version = 4
-                sessions = document.archive.sessions.map(SessionSource::Configured)
-                catalog = EquipmentCatalog(document.archive.bows, document.archive.arrowSets)
-            }
-            is ArchiveDocumentRead.Rejected -> error("Un document rejeté ne peut pas être consulté.")
-        }
-    }
+}
+
+internal class ArchiveEnvironment(
+    val places: ShootingPlaces, observations: List<WeatherObservation>, estimates: List<SessionEstimate>,
+) {
+    val snapshots = places.snapshots.associateBy { it.sessionUuid }
+    val observations = observations.groupBy { it.sessionUuid }
+    val estimates = estimates.groupBy { it.sessionUuid }
+    val linesBySite = places.lines.groupBy { it.siteUuid }
+}
+
+private data class ArchiveContents(
+    val version: Int, val sessions: List<SessionSource>, val catalog: EquipmentCatalog?,
+    val environment: ArchiveEnvironment? = null,
+)
+
+private fun DomainArchiveV4.contents(version: Int, environment: ArchiveEnvironment? = null) = ArchiveContents(
+    version, sessions.map(SessionSource::Configured), EquipmentCatalog(bows, arrowSets), environment,
+)
+
+private fun DomainArchiveV5.contents(version: Int, observations: List<WeatherObservation> = emptyList(),
+                                     estimates: List<SessionEstimate> = emptyList()) =
+    sporting.contents(version, ArchiveEnvironment(places, observations, estimates))
+
+private fun ArchiveDocumentRead.contents(): ArchiveContents = when (this) {
+    is ArchiveDocumentRead.V1 -> ArchiveContents(1, legacySources(archive.sessions, archive.profiles), null)
+    is ArchiveDocumentRead.V2 -> ArchiveContents(2, legacySources(archive.sessions, archive.profiles),
+        EquipmentCatalog(archive.bows, archive.arrowSets))
+    is ArchiveDocumentRead.V3 -> ArchiveContents(3, archive.sessions.map(SessionSource::Configured),
+        EquipmentCatalog(archive.bows, archive.arrowSets))
+    is ArchiveDocumentRead.V4 -> archive.contents(4)
+    is ArchiveDocumentRead.V5 -> archive.contents(5)
+    is ArchiveDocumentRead.V6 -> archive.base.contents(6, archive.observations)
+    is ArchiveDocumentRead.V7 -> archive.base.base.contents(7, archive.base.observations, archive.estimates)
+    is ArchiveDocumentRead.V8 -> archive.base.base.contents(8, archive.base.observations, archive.estimates)
+    is ArchiveDocumentRead.Rejected -> error("Un document rejeté ne peut pas être consulté.")
 }
 
 private fun legacySources(sessions: List<Session>, profiles: List<TargetProfileSnapshot>): List<SessionSource> {

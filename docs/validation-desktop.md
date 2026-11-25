@@ -31,7 +31,7 @@ Le build ne dépend d'aucun dépôt Maven privé. La lecture d'archives fonction
 hors ligne ; le premier téléchargement des dépendances nécessite le réseau.
 
 `gradle/lmarchery-core.ref`, le gitlink et le HEAD du sous-module doivent désigner
-`87f69eca7ffcd7996b89b35565679421cd8499ff`. Les modifications des trois modules
+`0a1a5ccb2c7f788b3e07a546b86b816194441f25`. Les modifications des trois modules
 épinglés font échouer la configuration Gradle. Les produits vont dans
 `build/shared`, jamais dans le dépôt Android de travail.
 
@@ -72,7 +72,7 @@ aucune sauvegarde ni capture. Consulter le run du SHA de la PR avant d'annoncer 
 succès GitHub ; un workflow écrit ou un build local réussi ne suffit pas.
 
 Recette graphique : générer `./gradlew writeDemoArchive`, ouvrir la sauvegarde
-synthétique, parcourir V1 à V4, vérifier erreurs et fermeture/réouverture. Les droits
+synthétique, parcourir V1 à V8, vérifier erreurs et fermeture/réouverture. Les droits
 de redistribution du cœur sans licence et les notices du paquet restent à
 clarifier avant une distribution publique (voir [architecture](architecture.md)).
 

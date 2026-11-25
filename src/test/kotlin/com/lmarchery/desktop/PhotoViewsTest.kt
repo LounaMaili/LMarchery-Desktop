@@ -39,6 +39,50 @@ class PhotoViewsTest {
         assertContentEquals(Files.readAllBytes(source), Files.readAllBytes(dir.resolve("private").resolve(d.filename)))
     }
 
+    @Test fun mixedIndexMigrationIsAtomicAndPreservesEveryExistingView() {
+        val source = image()
+        val original = Files.readAllBytes(source)
+        val root = dir.resolve("private")
+        val bytesV4 = com.lmarchery.core.export.ArchiveV4JsonCodec().encode(syntheticV4())
+        fun photoKey(bytes: ByteArray): PhotoEnd {
+            val archive = assertIs<OpenArchiveResult.Opened>(ArchiveReader().open(
+                Files.write(Files.createTempFile(dir, "synthetic", ".json"), bytes))).archive
+            val session = archive.entries.first()
+            return archive.photoEnd(session.header.uuid, session.analysis().getOrThrow().ends.first().end.uuid)
+        }
+        val old = photoKey(bytesV4)
+        val modern = photoKey(syntheticEnvironment(8))
+        assertEquals(old.session, modern.session)
+        assertEquals(old.end, modern.end)
+        assertNotEquals(old.archiveHash, modern.archiveHash)
+        val a = store.attach(old, source).association!!
+        val b = store.attach(old, PhotoRole.BEFORE, source).association!!
+        val c = store.attach(old, PhotoRole.ADDITIONAL, source).association!!
+        val fit = store.saveCalibration(a, PhotoOrientation.NORMAL,
+            CalibrationDraft(marks = mapOf(Landmark.CENTER to PhotoPoint(20.0,20.0))))
+        val mark = PhotoAnnotation(UUID.randomUUID(), a.id, PhotoOrientation.NORMAL,
+            PhotoPoint(32.0,17.0), "repère synthétique", fit.calibration!!.reference())
+        val marked = store.saveAnnotations(fit, listOf(mark))
+        val ordered = store.moveView(listOf(marked, b, c), c.id, -1)
+        fun index() = Files.newDirectoryStream(root,"index-*.bin").use { Files.readAllBytes(it.single()) }
+        fun version() = java.nio.ByteBuffer.wrap(index()).getInt(4)
+        assertEquals(3, version())
+        val before = index()
+        val interrupted = PhotoStorage(root, beforeIndexPublish = { throw java.io.IOException("interruption de test") })
+        assertFailsWith<java.io.IOException> { interrupted.attach(modern, source) }
+        assertContentEquals(before, index())
+        assertTrue(store.views(modern).isEmpty())
+        val extra = store.attach(modern, source).association!!
+        assertEquals(4, version())
+        assertEquals(ordered, store.views(old))
+        assertEquals(listOf(extra), store.views(modern))
+        store.remove(extra)
+        assertEquals(3, version())
+        assertEquals(ordered, store.views(old))
+        for (view in ordered) assertContentEquals(original, Files.readAllBytes(root.resolve(view.filename)))
+        assertContentEquals(original, Files.readAllBytes(source))
+    }
+
     @Test fun changingCalibrationOrDeletingAnotherViewPreservesPhotoMarksAndRevision() {
         val source = image()
         val original = store.attach(key, source).association!!
