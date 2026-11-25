@@ -452,7 +452,11 @@ private fun SessionScreen(
     }
     photoEnd?.let { row ->
         PhotoDialog(window, session.archive.photoEnd(session.header.uuid, row.end.uuid),
-            session.archive.filename, row.end.index, row.configuration.targetType) { photoEnd = null }
+            session.archive.filename, row.end.index, row.configuration.targetType,
+            remember(row.end) {
+                val cancelled = row.end.cancellations.mapTo(hashSetOf()) { it.impactUuid }
+                row.end.impacts.filter { it.uuid !in cancelled }.map { PhotoPoint(it.point.x.toDouble(), it.point.y.toDouble()) }
+            }) { photoEnd = null }
     }
 }
 

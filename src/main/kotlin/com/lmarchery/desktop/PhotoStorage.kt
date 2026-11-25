@@ -145,6 +145,15 @@ internal class PhotoStorage(
             val current = index(files)
             if (expected !in current.entries) throw changedAssociation()
             if (!validAnnotations(expected, marks)) throw PhotoProblem("Repères photographiques invalides.")
+            val previous = expected.annotations.associateBy { it.id }
+            val reference = expected.calibration?.reference()
+            for (mark in marks) {
+                val old = previous[mark.id]
+                val placed = old == null || old.point != mark.point
+                if ((placed && mark.reference != reference) ||
+                    (!placed && mark.reference != old?.reference && mark.reference != reference))
+                    throw PhotoProblem("La révision de placement du repère est invalide.")
+            }
             val updated = expected.copy(annotations = marks.toList())
             commit(files, current, current.entries.map { if (it == expected) updated else it }, checkpoint)
             updated
@@ -312,7 +321,10 @@ internal class PhotoStorage(
         }
         val next = current.copy(generation = current.generation + 1, entries = entries)
         val bytes = encode(next)
-        val metadataSpace = bytes.size * if (reserveNextWrite) 2L else 1L
+        // Leave room for the next removal even when a growing annotation list dominates the index.
+        val oldIndexBytes = if (current.generation == 0L) 0 else files.sizeOnDisk("index-${current.generation}.bin")
+        val metadataSpace = if (reserveNextWrite) bytes.size * 2L
+            else bytes.size + maxOf(0L, bytes.size - oldIndexBytes)
         if (metadataSpace > quota - usage(files)) throw PhotoProblem("Le quota de l’espace photo est atteint.")
         val stage = stageName()
         try {

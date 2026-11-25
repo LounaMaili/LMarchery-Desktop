@@ -59,6 +59,7 @@ class PhotoViewsTest {
             store.saveAnnotations(marked,listOf(moved)) { throw java.util.concurrent.CancellationException() }
         }
         assertEquals(marked, store.read(key).association)
+        assertFailsWith<PhotoProblem> { store.saveAnnotations(marked, listOf(moved.copy(reference = null))) }
         val edited = store.saveAnnotations(marked, listOf(moved))
         val revised = store.saveCalibration(edited, PhotoOrientation.NORMAL, draft)
         assertNotEquals(moved.reference, revised.calibration!!.reference())
