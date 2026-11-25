@@ -28,9 +28,9 @@ class PhotoStorageTest {
     private val storage get() = PhotoStorage(root)
     private val subject = PhotoEnd("a".repeat(64), 2, 4, UUID.randomUUID(), UUID.randomUUID())
 
-    @Test fun `same archive bytes can move and reopen in all four versions without altering either source`() {
+    @Test fun `same archive bytes can move and reopen in all eight versions without altering either source`() {
         val documents = listOf(golden("v1-rich-golden.json"), syntheticV2(), golden("v3-rich-golden.json"),
-            ArchiveV4JsonCodec().encode(recipeArchive()))
+            ArchiveV4JsonCodec().encode(recipeArchive())) + (5..8).map(::syntheticEnvironment)
         val source = photo("original.png", "png")
         val original = Files.readAllBytes(source)
         val modified = Files.getLastModifiedTime(source)

@@ -45,7 +45,7 @@ internal enum class PhotoCopyRemoval { DELETED, ALREADY_ABSENT, PENDING }
 internal data class PhotoRemoval(val copyRemoval: PhotoCopyRemoval, val pendingCleanup: Int)
 
 private const val INDEX_MAGIC = 0x4c4d5033
-private const val INDEX_VERSION = 3
+private const val INDEX_VERSION = 4
 private const val INDEX_LIMIT = 2 * 1024 * 1024
 private const val RECORD_LIMIT = 4096
 private val generationPattern = Regex("index-([1-9][0-9]{0,18})\\.bin")
@@ -276,7 +276,8 @@ internal class PhotoStorage(
                     val id = input.uuid()
                     val archiveHash = input.readUTF().also { require(digestPattern.matches(it)) }
                     val archiveSize = input.readInt().also { require(it in 1..16 * 1024 * 1024) }
-                    val archiveVersion = input.readInt().also { require(it in 1..4) }
+                    val maxArchiveVersion = if (version >= 4) 8 else 4
+                    val archiveVersion = input.readInt().also { require(it in 1..maxArchiveVersion) }
                     val subject = PhotoEnd(archiveHash, archiveSize, archiveVersion, input.uuid(), input.uuid())
                     val mediaId = input.uuid()
                     val photoHash = input.readUTF().also { require(digestPattern.matches(it)) }
@@ -351,7 +352,8 @@ internal class PhotoStorage(
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
             out.writeInt(INDEX_MAGIC)
-            out.writeInt(INDEX_VERSION)
+            // Keep D3c interoperability while every association still refers to V1–V4.
+            out.writeInt(if (index.entries.any { it.subject.archiveVersion > 4 }) INDEX_VERSION else 3)
             out.uuid(index.workspace)
             out.writeLong(index.generation)
             out.writeInt(index.entries.size)

@@ -470,7 +470,7 @@ private fun ConfigurationProfileDetails(configuration: EndConfiguration, label: 
 }
 
 private fun ExplorerEndOverlap.label() = when (this) {
-    ExplorerEndOverlap.IDENTICAL -> "Volée identique dans les deux archives"
+    ExplorerEndOverlap.IDENTICAL -> "Contenu sportif de la volée identique dans les deux archives"
     ExplorerEndOverlap.DIVERGENT -> "Même UUID de volée, contenu divergent"
     ExplorerEndOverlap.INDETERMINATE -> "Même UUID de volée, recoupement indéterminé"
 }
