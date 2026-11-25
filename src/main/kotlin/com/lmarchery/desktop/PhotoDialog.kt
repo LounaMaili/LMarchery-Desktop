@@ -9,8 +9,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import com.lmarchery.core.model.target.TargetType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import java.util.UUID
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.Job
 import java.awt.Component
 import java.io.IOException
 import java.nio.file.Path
@@ -55,11 +60,18 @@ internal fun PhotoDialog(
     archive: String,
     endIndex: Int,
     target: TargetType,
+    archivedPoints: List<PhotoPoint>,
     close: () -> Unit,
 ) {
     val storage = remember { defaultPhotoStorage() }
     val scope = rememberCoroutineScope()
     var shown by remember(subject) { mutableStateOf<PhotoPresentation?>(null) }
+    var views by remember(subject) { mutableStateOf(emptyList<PhotoAssociation>()) }
+    var selectedId by remember(subject) { mutableStateOf<UUID?>(null) }
+    var loading by remember(subject) { mutableStateOf<Job?>(null) }
+    var adding by remember(subject) { mutableStateOf(false) }
+    var selecting by remember(subject) { mutableStateOf(false) }
+    var annotating by remember(subject) { mutableStateOf(false) }
     var problem by remember(subject) { mutableStateOf<String?>(null) }
     var busy by remember(subject) { mutableStateOf(true) }
     var editing by remember(subject) { mutableStateOf(false) }
@@ -69,7 +81,12 @@ internal fun PhotoDialog(
         busy = true
         problem = null
         try {
-            action()?.let { shown = it }
+            action()?.let { result ->
+                val available = photoTask { storage.views(subject) }
+                views = available
+                selectedId = result.association?.id
+                shown = result
+            }
         } catch (error: PhotoProblem) {
             problem = error.message
         } catch (_: IOException) {
@@ -79,19 +96,31 @@ internal fun PhotoDialog(
         } catch (_: InvalidPathException) {
             problem = "Le chemin choisi est invalide."
         } finally {
-            busy = false
+            if (currentCoroutineContext().isActive) busy = false
         }
     }
 
     LaunchedEffect(subject) {
-        update { presentPhoto { checkpoint -> storage.read(subject, checkpoint) } }
+        update {
+            val available = photoTask { storage.views(subject) }
+            val initial = available.firstOrNull { it.role == PhotoRole.AFTER } ?: available.firstOrNull()
+            presentPhoto { storage.read(subject, initial?.id, it) }
+        }
     }
 
-    fun choose(previous: PhotoAssociation?) = scope.launch {
+    fun show(view: PhotoAssociation) {
+        loading?.cancel()
+        selectedId = view.id
+        confirmingRemoval = false
+        shown = null
+        loading = scope.launch { update { presentPhoto { storage.read(subject, view.id, it) } } }
+    }
+
+    fun choose(previous: PhotoAssociation?, role: PhotoRole = PhotoRole.AFTER) = scope.launch {
         update {
             val file = selectPhoto(parent, if (previous == null) "Ajouter une photo" else "Retrouver la photo")
             if (file == null) null else presentPhoto { checkpoint ->
-                if (previous == null) storage.attach(subject, file, checkpoint)
+                if (previous == null) storage.attach(subject, role, file, checkpoint)
                 else storage.recover(previous, file, checkpoint)
             }
         }
@@ -99,38 +128,89 @@ internal fun PhotoDialog(
 
     val editingPhoto = shown
     val association = editingPhoto?.association
-    if (editing && editingPhoto?.layer != null && association != null) {
+    if ((editing || annotating) && editingPhoto?.layer != null && association != null) {
         CalibrationEditor(storage, association, editingPhoto.orientation, editingPhoto.layer, target,
-            onClose = { editing = false },
+            inspection = annotating, archivedPoints = archivedPoints,
+            onClose = { editing = false; annotating = false },
             onSaved = { updated ->
                 shown = editingPhoto.copy(association = updated,
-                    notice = if (updated.calibration == null) "Calibration retirée. La photo est conservée."
+                    notice = if (annotating) "Repères photographiques enregistrés."
+                    else if (updated.calibration == null) "Calibration retirée. La photo est conservée."
                     else "Calibration enregistrée · " + updated.calibration.quality.label)
+                views = views.map { if (it.id == updated.id) updated else it }
                 editing = false
+                annotating = false
             })
         return
     }
 
     Dialog(onDismissRequest = close) {
         Surface(
-            modifier = Modifier.widthIn(max = 620.dp).fillMaxWidth(),
+            modifier = Modifier.widthIn(max = 620.dp).fillMaxWidth().height(500.dp),
             shape = MaterialTheme.shapes.large,
         ) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Photo de la volée $endIndex", style = MaterialTheme.typography.titleLarge)
+                Text("Photos de la volée $endIndex", style = MaterialTheme.typography.titleLarge)
                 Text(archive, style = MaterialTheme.typography.bodySmall)
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                Box(Modifier.fillMaxWidth().height(4.dp)) { if (busy) LinearProgressIndicator(Modifier.fillMaxWidth()) }
                 val current = shown
                 val link = current?.association
+                if (!confirmingRemoval) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val position = views.indexOfFirst { it.id == selectedId }
+                    val canChoose = !busy || loading?.isActive == true
+                    if (views.size > 1) {
+                        IconButton(enabled = canChoose && position > 0, onClick = { show(views[position - 1]) },
+                            modifier = Modifier.width(32.dp).semantics { contentDescription = "Vue précédente" }) { Text("‹") }
+                    }
+                    if (views.isNotEmpty()) Box(Modifier.weight(1f)) {
+                        OutlinedButton(onClick = { selecting = true }, enabled = canChoose) {
+                            Text(views.getOrNull(position)?.let { "${position + 1}/${views.size} · ${it.role.label}" }
+                                ?: "Choisir la vue")
+                        }
+                        DropdownMenu(selecting, { selecting = false }) {
+                            views.forEachIndexed { index, view ->
+                                DropdownMenuItem(text = { Text("${index + 1} · ${view.role.label}") }, onClick = {
+                                    selecting = false
+                                    show(view)
+                                })
+                            }
+                            if (link != null && views.size > 1) {
+                                HorizontalDivider()
+                                for (direction in listOf(-1, 1)) DropdownMenuItem(
+                                    text = { Text(if (direction < 0) "Avancer dans la liste" else "Reculer dans la liste") },
+                                    enabled = !busy && position + direction in views.indices, onClick = {
+                                        selecting = false
+                                        scope.launch { update {
+                                            photoTask { storage.moveView(views, link.id, direction, it) }
+                                            current
+                                        } }
+                                    })
+                            }
+                        }
+                    }
+                    if (views.size > 1) {
+                        IconButton(enabled = canChoose && position >= 0 && position < views.lastIndex,
+                            onClick = { show(views[position + 1]) },
+                            modifier = Modifier.width(32.dp).semantics { contentDescription = "Vue suivante" }) { Text("›") }
+                    }
+                    Box {
+                        Button(enabled = !busy, onClick = { adding = true }) { Text("Ajouter…") }
+                        DropdownMenu(adding, { adding = false }) {
+                            for (role in PhotoRole.entries) DropdownMenuItem(text = { Text(role.label) },
+                                enabled = role == PhotoRole.ADDITIONAL || views.none { it.role == role },
+                                onClick = { adding = false; choose(null, role) })
+                        }
+                    }
+                }
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (current != null && link == null) Text("Aucune photo associée.")
                     if (link != null) {
                         link.calibration?.let { Text("Calibration · " + it.quality.label + " · révision " + it.revision) }
-                        Text("Après la volée · ${link.format.name} · ${link.width} × ${link.height}")
+                        Text("${link.annotations.size} repère(s) · ${link.format.name} · ${link.width} × ${link.height}")
                         current.layer?.bitmap?.let { bitmap ->
                             Image(bitmap, "Aperçu de la photo associée",
-                                Modifier.fillMaxWidth().heightIn(max = 260.dp).aspectRatio(
+                                Modifier.fillMaxWidth().heightIn(max = 190.dp).aspectRatio(
                                     bitmap.width.toFloat() / bitmap.height, matchHeightConstraintsFirst = true),
                                 contentScale = ContentScale.Fit)
                         }
@@ -160,21 +240,20 @@ internal fun PhotoDialog(
                                         PhotoCopyRemoval.ALREADY_ABSENT -> "Association retirée. La copie locale était déjà absente."
                                         PhotoCopyRemoval.PENDING -> "Association retirée. La copie locale reste à supprimer."
                                     }
-                                    PhotoPresentation(null, null, null, removal.pendingCleanup, notice)
+                                    val next = photoTask { storage.views(subject) }.firstOrNull()
+                                    presentPhoto { storage.read(subject, next?.id, it) }.copy(notice = notice)
                                 }
                             }
                         }) { Text("Confirmer le retrait") }
                         TextButton(onClick = { confirmingRemoval = false }) { Text("Annuler") }
                     } else {
-                        if (current != null && link == null) {
-                            Button(enabled = !busy, onClick = { choose(null) }) { Text("Ajouter une photo…") }
-                        }
                         if (link != null) {
                             if (current.layer == null) {
                                 Button(enabled = !busy, onClick = { choose(link) }) { Text("Retrouver la photo…") }
                             }
                             if (current.layer != null) {
-                                Button(enabled = !busy, onClick = { editing = true }) { Text("Calibrer le blason") }
+                                Button(enabled = !busy, onClick = { annotating = true }) { Text("Annoter / consulter") }
+                                OutlinedButton(enabled = !busy, onClick = { editing = true }) { Text("Calibrer le blason") }
                             }
                             TextButton(enabled = !busy, onClick = { confirmingRemoval = true }) { Text("Retirer l’association") }
                         }
@@ -207,4 +286,11 @@ internal suspend fun selectPhoto(parent: Component, title: String): Path? = with
         isMultiSelectionEnabled = false
     }
     if (chooser.showOpenDialog(parent) == JFileChooser.APPROVE_OPTION) chooser.selectedFile.toPath() else null
+}
+
+
+internal val PhotoRole.label get() = when (this) {
+    PhotoRole.AFTER -> "Après · principale"
+    PhotoRole.BEFORE -> "Avant la volée"
+    PhotoRole.ADDITIONAL -> "Vue complémentaire"
 }

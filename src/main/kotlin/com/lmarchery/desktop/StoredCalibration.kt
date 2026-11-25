@@ -83,7 +83,8 @@ internal fun verifiedPhoto(input: FileChannel, photo: PhotoAssociation, region: 
     verify()
     val image = decodePhoto(input, region = region, checkpoint = checkpoint)
     if (image.format != photo.format || image.width != photo.width || image.height != photo.height ||
-        photo.calibration?.orientation?.let { it != image.orientation } == true)
+        photo.calibration?.orientation?.let { it != image.orientation } == true ||
+        photo.annotations.any { it.orientation != image.orientation })
         throw PhotoProblem("Les caractéristiques de la photo ne correspondent plus à l’association.")
     verify()
     return image

@@ -26,11 +26,14 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun CalibrationEditor(
     storage: PhotoStorage, photo: PhotoAssociation, orientation: PhotoOrientation, base: PhotoLayer,
-    target: TargetType, onClose: () -> Unit, onSaved: (PhotoAssociation) -> Unit,
+    target: TargetType, inspection: Boolean, archivedPoints: List<PhotoPoint>, onClose: () -> Unit, onSaved: (PhotoAssociation) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val original = orientation.size(PixelSize(photo.width, photo.height))
     var draft by remember { mutableStateOf(photo.calibration?.draft ?: CalibrationDraft()) }
+    var marks by remember { mutableStateOf(photo.annotations) }
+    var selectedMark by remember { mutableStateOf<java.util.UUID?>(null) }
+    var showImpacts by remember { mutableStateOf(false) }
     val history = remember { mutableStateListOf<CalibrationDraft>() }
     var mark by remember { mutableStateOf(draft.method.fit.first()) }
     var rectified by remember { mutableStateOf(false) }
@@ -54,6 +57,15 @@ internal fun CalibrationEditor(
     }
     fun place(point: PhotoPoint) {
         if (!original.contains(point) || source == null || imageError != null || saving) return
+        if (inspection) {
+            val selected = marks.find { it.id == selectedMark }
+            if (selected == null && marks.size >= MAX_ANNOTATIONS) return
+            val revised = PhotoAnnotation(selected?.id ?: java.util.UUID.randomUUID(), photo.id, orientation,
+                point, selected?.note.orEmpty(), photo.calibration?.reference())
+            marks = if (selected == null) marks + revised else marks.map { if (it.id == selected.id) revised else it }
+            selectedMark = revised.id
+            return
+        }
         val updated = draft.place(mark, point, original)
         edit(updated)
         mark = updated.nextMark(mark)
@@ -63,7 +75,8 @@ internal fun CalibrationEditor(
         saving = true
         scope.launch {
             try {
-                onSaved(photoTask { storage.saveCalibration(photo, orientation, value, it) })
+                onSaved(photoTask { if (inspection) storage.saveAnnotations(photo, marks, it)
+                    else storage.saveCalibration(photo, orientation, value, it) })
             } catch (error: IOException) {
                 problem = (error as? PhotoProblem)?.message ?: "L’écriture dans l’espace privé a échoué."
             } catch (_: SecurityException) {
@@ -92,7 +105,7 @@ internal fun CalibrationEditor(
         }
     }
 
-    DialogWindow(onCloseRequest = { if (!saving) onClose() }, title = "Calibrer le blason",
+    DialogWindow(onCloseRequest = { if (!saving) onClose() }, title = if (inspection) "Repères photographiques" else "Calibrer le blason",
         state = rememberDialogState(width = 760.dp, height = 460.dp), onPreviewKeyEvent = { event ->
             if (event.type == KeyEventType.KeyDown && event.key == Key.Escape && !saving) {
                 onClose()
@@ -125,41 +138,48 @@ internal fun CalibrationEditor(
                         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             CalibrationViews(Modifier.weight(1f), active, base, original, target, draft, alignment,
                                 mark, rectified, overlay, ::place, onError = { imageError = it },
-                                rotate = { edit(draft.rotate()) })
+                                rotate = { edit(draft.rotate()) }, inspection = if (inspection) PhotoOverlay(
+                                    marks, selectedMark, if (showImpacts && alignment.quality == CalibrationQuality.CHECKED)
+                                        archivedPoints else emptyList()) else null)
                             Column(Modifier.width(225.dp).fillMaxHeight().verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                SelectMenu("Méthode", draft.method, CalibrationMethod.entries,
-                                    { if (it == CalibrationMethod.FRONTAL) "De face" else "Perspective" }) { method ->
-                                    if (method != draft.method) {
-                                        edit(CalibrationDraft(method, draft.turns))
-                                        mark = method.fit.first()
+                                if (inspection) {
+                                    AnnotationPanel(marks, selectedMark, { selectedMark = it }, { marks = it },
+                                        photo.calibration, archivedPoints.size, showImpacts, { showImpacts = it }, rectified)
+                                } else {
+                                    SelectMenu("Méthode", draft.method, CalibrationMethod.entries,
+                                        { if (it == CalibrationMethod.FRONTAL) "De face" else "Perspective" }) { method ->
+                                        if (method != draft.method) {
+                                            edit(CalibrationDraft(method, draft.turns))
+                                            mark = method.fit.first()
+                                            rectified = false
+                                        }
+                                    }
+                                    if (draft.method == CalibrationMethod.PERSPECTIVE) {
+                                        Text("Carré matérialisé dans le plan, centré, aligné sur les axes et de côté égal au diamètre du blason.",
+                                            style = MaterialTheme.typography.bodySmall)
+                                        Row(verticalAlignment = UiAlignment.CenterVertically) {
+                                            Checkbox(draft.identifiedSquare, { edit(draft.copy(identifiedSquare = it)) })
+                                            Text("Quatre coins identifiés", style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    } else Text("Placez le centre puis le bord extérieur droit sur l’axe +x.",
+                                        style = MaterialTheme.typography.bodySmall)
+                                    SelectMenu("Repère", mark, draft.landmarks, { it.label + if (it in draft.marks) " ✓" else "" }) { mark = it }
+                                    Text("Cliquez la marque sur l’original. Glissez pour déplacer la vue.",
+                                        style = MaterialTheme.typography.bodySmall)
+                                    Text(alignment.message, style = MaterialTheme.typography.bodySmall)
+                                    alignment.maxError?.takeIf { it.isFinite() }?.let {
+                                        Text("Écart maximal · %.2f %% du rayon".format(Locale.FRANCE, 100*it),
+                                            style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    TextButton(enabled = history.isNotEmpty(), onClick = {
+                                        draft = history.removeAt(history.lastIndex)
+                                        mark = draft.method.fit.first()
                                         rectified = false
+                                    }) { Text("Annuler la dernière édition") }
+                                    if (photo.calibration != null) TextButton(onClick = { confirmRemoval = true }) {
+                                        Text("Retirer la calibration…")
                                     }
-                                }
-                                if (draft.method == CalibrationMethod.PERSPECTIVE) {
-                                    Text("Carré matérialisé dans le plan, centré, aligné sur les axes et de côté égal au diamètre du blason.",
-                                        style = MaterialTheme.typography.bodySmall)
-                                    Row(verticalAlignment = UiAlignment.CenterVertically) {
-                                        Checkbox(draft.identifiedSquare, { edit(draft.copy(identifiedSquare = it)) })
-                                        Text("Quatre coins identifiés", style = MaterialTheme.typography.bodySmall)
-                                    }
-                                } else Text("Placez le centre puis le bord extérieur droit sur l’axe +x.",
-                                    style = MaterialTheme.typography.bodySmall)
-                                SelectMenu("Repère", mark, draft.landmarks, { it.label + if (it in draft.marks) " ✓" else "" }) { mark = it }
-                                Text("Cliquez la marque sur l’original. Glissez pour déplacer la vue.",
-                                    style = MaterialTheme.typography.bodySmall)
-                                Text(alignment.message, style = MaterialTheme.typography.bodySmall)
-                                alignment.maxError?.takeIf { it.isFinite() }?.let {
-                                    Text("Écart maximal · %.2f %% du rayon".format(Locale.FRANCE, 100*it),
-                                        style = MaterialTheme.typography.bodySmall)
-                                }
-                                TextButton(enabled = history.isNotEmpty(), onClick = {
-                                    draft = history.removeAt(history.lastIndex)
-                                    mark = draft.method.fit.first()
-                                    rectified = false
-                                }) { Text("Annuler la dernière édition") }
-                                if (photo.calibration != null) TextButton(onClick = { confirmRemoval = true }) {
-                                    Text("Retirer la calibration…")
                                 }
                             }
                         }
@@ -179,7 +199,7 @@ internal fun CalibrationEditor(
                         TextButton(onClick = { overlay = !overlay }) { Text(if (overlay) "Masquer le profil" else "Afficher le profil") }
                         Spacer(Modifier.weight(1f))
                         TextButton(enabled = !saving, onClick = onClose) { Text("Annuler") }
-                        Button(enabled = active != null && imageError == null && !saving && alignment.canSave && draft.marks.isNotEmpty(),
+                        Button(enabled = active != null && imageError == null && !saving && (if (inspection) marks != photo.annotations else alignment.canSave && draft.marks.isNotEmpty()),
                             onClick = { save(draft) }) { Text("Enregistrer") }
                     }
                 }
@@ -189,7 +209,7 @@ internal fun CalibrationEditor(
 }
 
 @Composable
-private fun <T> SelectMenu(label: String, value: T, options: List<T>, name: (T) -> String, select: (T) -> Unit) {
+internal fun <T> SelectMenu(label: String, value: T, options: List<T>, name: (T) -> String, select: (T) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
         OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
@@ -205,7 +225,7 @@ private fun <T> SelectMenu(label: String, value: T, options: List<T>, name: (T) 
 internal fun CalibrationViews(
     modifier: Modifier, source: CalibrationSource, base: PhotoLayer, size: PixelSize, target: TargetType,
     draft: CalibrationDraft, alignment: Alignment, mark: Landmark, rectified: Boolean, overlay: Boolean,
-    place: (PhotoPoint) -> Unit, onError: (String) -> Unit, rotate: () -> Unit,
+    place: (PhotoPoint) -> Unit, onError: (String) -> Unit, rotate: () -> Unit, inspection: PhotoOverlay? = null,
 ) {
     val initial = PhotoPoint((size.width-1)/2.0, (size.height-1)/2.0)
     var center by remember { mutableStateOf(initial) }
@@ -250,16 +270,16 @@ internal fun CalibrationViews(
         Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged {
             if (it.width > 0 && it.height > 0) screen = PixelSize(it.width,it.height)
         }) {
-            if (corrected) RectifiedCanvas(result,target,overlay)
+            if (corrected) RectifiedCanvas(result,target,overlay,inspection,alignment,size)
             else CalibrationCanvas(view,base,detail,target,alignment,draft,mark,overlay,place,
-                { dx, dy -> center = view.copy(center = center).panBy(dx,dy) }, ::zoomBy)
+                { dx, dy -> center = view.copy(center = center).panBy(dx,dy) }, ::zoomBy,inspection)
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().align(UiAlignment.BottomCenter))
         }
         Row(verticalAlignment = UiAlignment.CenterVertically) {
             TextButton(enabled = !corrected && zoom > 1, onClick = { zoomBy(.5) }) { Text("−") }
             Text("${zoom.toInt()}×")
             TextButton(enabled = !corrected && zoom < 32, onClick = { zoomBy(2.0) }) { Text("+") }
-            TextButton(enabled = !corrected, onClick = rotate) { Text("Tourner 90°") }
+            if (inspection == null) TextButton(enabled = !corrected, onClick = rotate) { Text("Tourner 90°") }
         }
     }
 }

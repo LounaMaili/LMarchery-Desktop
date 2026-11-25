@@ -36,6 +36,8 @@ le redressement, puis D3c pour les vues additionnelles et la qualification
 Fedora/Windows. Le lecteur sportif V1 à V4 reste le point d’entrée.
 D3b couvre l’édition frontale et oblique, les contrôles indépendants, le détail
 par région et la reprise de la calibration. [ADR 010](adr/010-calibration-photo-d3b.md)
+D3c organise les vues de chaque volée dans l’index privé v3. Chaque vue possède ses propres repères, sa calibration et un affichage facultatif des impacts actifs archivés. [ADR 011](adr/011-vues-et-annotations-photo.md)
+
 
 Voir [ADR 001 — Vues D2](adr/001-vues-analyse-d2.md),
 [ADR 002 — Comparaison de séances](adr/002-comparaison-seances-d2b.md),

@@ -29,6 +29,7 @@ internal data class PhotoAssociation(
     val added: Instant,
     val role: PhotoRole = PhotoRole.AFTER,
     val calibration: StoredCalibration? = null,
+    val annotations: List<PhotoAnnotation> = emptyList(),
 ) {
     val filename get() = "media-$mediaId.${format.suffix}"
 }
@@ -44,7 +45,7 @@ internal enum class PhotoCopyRemoval { DELETED, ALREADY_ABSENT, PENDING }
 internal data class PhotoRemoval(val copyRemoval: PhotoCopyRemoval, val pendingCleanup: Int)
 
 private const val INDEX_MAGIC = 0x4c4d5033
-private const val INDEX_VERSION = 2
+private const val INDEX_VERSION = 3
 private const val INDEX_LIMIT = 2 * 1024 * 1024
 private const val RECORD_LIMIT = 4096
 private val generationPattern = Regex("index-([1-9][0-9]{0,18})\\.bin")
@@ -60,10 +61,18 @@ internal class PhotoStorage(
     private val beforeIndexPublish: () -> Unit = {},
     private val beforeDelete: (String) -> Unit = {},
 ) {
-    fun read(subject: PhotoEnd, checkpoint: () -> Unit = {}): EndPhoto = locked { files ->
+    fun views(subject: PhotoEnd): List<PhotoAssociation> = locked { files ->
+        index(files).entries.filter { it.subject == subject }
+    }
+
+    fun read(subject: PhotoEnd, checkpoint: () -> Unit = {}) = read(subject, null, checkpoint)
+
+    fun read(subject: PhotoEnd, id: UUID?, checkpoint: () -> Unit = {}): EndPhoto = locked { files ->
         val index = index(files)
         val pending = cleanupCandidates(files, index).size
-        val photo = index.after(subject) ?: return@locked EndPhoto(null, pendingCleanup = pending)
+        val photo = if (id == null) index.after(subject) else
+            index.entries.singleOrNull { it.subject == subject && it.id == id } ?: throw changedAssociation()
+        if (photo == null) return@locked EndPhoto(null, pendingCleanup = pending)
         val result = try {
             if (files.attributes(photo.filename).size() != photo.fingerprint.length) {
                 throw PhotoProblem("La copie est corrompue. Resélectionnez l’original.")
@@ -85,16 +94,19 @@ internal class PhotoStorage(
     }
 
     fun attach(subject: PhotoEnd, source: Path, checkpoint: () -> Unit = {}): EndPhoto =
-        save(subject, source, expected = null, checkpoint)
+        attach(subject, PhotoRole.AFTER, source, checkpoint)
+
+    fun attach(subject: PhotoEnd, role: PhotoRole, source: Path, checkpoint: () -> Unit = {}): EndPhoto =
+        save(subject, role, source, null, checkpoint)
 
     fun recover(previous: PhotoAssociation, source: Path, checkpoint: () -> Unit = {}): EndPhoto =
-        save(previous.subject, source, previous, checkpoint)
+        save(previous.subject, previous.role, source, previous, checkpoint)
 
     /** A null result requires explicit file selection on providers without descriptor-relative reopening. */
     fun calibrationSource(expected: PhotoAssociation, orientation: PhotoOrientation, selected: Path? = null,
                           checkpoint: () -> Unit = {}): CalibrationSource? =
         locked { files ->
-            if (index(files).after(expected.subject) != expected) throw changedAssociation()
+            if (expected !in index(files).entries) throw changedAssociation()
             val channel = when {
                 selected != null -> openSourcePhoto(selected, files.root)
                 files.verifiedAutomaticMediaRead -> files.open(expected.filename, READ)
@@ -113,7 +125,7 @@ internal class PhotoStorage(
     fun saveCalibration(expected: PhotoAssociation, orientation: PhotoOrientation, draft: CalibrationDraft?,
                         checkpoint: () -> Unit = {}): PhotoAssociation = locked { files ->
         val current = index(files)
-        if (current.after(expected.subject) != expected) throw changedAssociation()
+        if (expected !in current.entries) throw changedAssociation()
         val previous = expected.calibration
         val calibration = draft?.let {
             val result = assessCalibration(it, orientation.size(PixelSize(expected.width, expected.height)))
@@ -128,10 +140,42 @@ internal class PhotoStorage(
         updated
     }
 
+    fun saveAnnotations(expected: PhotoAssociation, marks: List<PhotoAnnotation>, checkpoint: () -> Unit = {}): PhotoAssociation =
+        locked { files ->
+            val current = index(files)
+            if (expected !in current.entries) throw changedAssociation()
+            if (!validAnnotations(expected, marks)) throw PhotoProblem("Repères photographiques invalides.")
+            val previous = expected.annotations.associateBy { it.id }
+            val reference = expected.calibration?.reference()
+            for (mark in marks) {
+                val old = previous[mark.id]
+                val placed = old == null || old.point != mark.point
+                if ((placed && mark.reference != reference) ||
+                    (!placed && mark.reference != old?.reference && mark.reference != reference))
+                    throw PhotoProblem("La révision de placement du repère est invalide.")
+            }
+            val updated = expected.copy(annotations = marks.toList())
+            commit(files, current, current.entries.map { if (it == expected) updated else it }, checkpoint)
+            updated
+        }
+
+    fun moveView(expectedOrder: List<PhotoAssociation>, id: UUID, direction: Int, checkpoint: () -> Unit = {}) = locked { files ->
+        val current = index(files)
+        val photo = expectedOrder.singleOrNull { it.id == id } ?: throw changedAssociation()
+        val order = current.entries.filter { it.subject == photo.subject }.toMutableList()
+        if (order != expectedOrder) throw changedAssociation()
+        val position = order.indexOf(photo)
+        if (direction !in listOf(-1, 1) || position + direction !in order.indices) throw changedAssociation()
+        java.util.Collections.swap(order, position, position + direction)
+        val reordered = order.iterator()
+        commit(files, current, current.entries.map { if (it.subject == photo.subject) reordered.next() else it }, checkpoint)
+        order.toList()
+    }
+
     fun remove(previous: PhotoAssociation, checkpoint: () -> Unit = {}): PhotoRemoval =
         locked { files ->
             val index = index(files)
-            if (index.after(previous.subject) != previous) {
+            if (previous !in index.entries) {
                 throw PhotoProblem("L’association a changé. Rouvrez la vue photo.")
             }
             val cleanup = commit(files, index, index.entries - previous, checkpoint)
@@ -144,10 +188,12 @@ internal class PhotoStorage(
         clean(files, index).pendingCount()
     }
 
-    private fun save(subject: PhotoEnd, source: Path, expected: PhotoAssociation?, checkpoint: () -> Unit): EndPhoto = locked { files ->
+    private fun save(subject: PhotoEnd, role: PhotoRole, source: Path, expected: PhotoAssociation?, checkpoint: () -> Unit): EndPhoto = locked { files ->
         val index = index(files)
-        val previous = index.after(subject)
-        if (previous != expected) throw PhotoProblem("L’association a changé. Rouvrez la vue photo.")
+        val previous = expected
+        if (previous != null && previous !in index.entries) throw changedAssociation()
+        if (previous == null && role != PhotoRole.ADDITIONAL && index.entries.any { it.subject == subject && it.role == role })
+            throw PhotoProblem("Une photo occupe déjà ce rôle pour la volée.")
         val stage = stageName()
         var publishedName: String? = null
         var committed = false
@@ -168,11 +214,11 @@ internal class PhotoStorage(
                 }
                 checkpoint()
                 val photo = PhotoAssociation(previous?.id ?: UUID.randomUUID(), subject, UUID.randomUUID(), fingerprint,
-                    image.format, image.width, image.height, previous?.added ?: Instant.now(), calibration = previous?.calibration)
+                    image.format, image.width, image.height, previous?.added ?: Instant.now(), role, previous?.calibration, previous?.annotations.orEmpty())
                 if (previous?.calibration?.orientation?.let { it != image.orientation } == true) throw changedAssociation()
                 files.publish(stage, photo.filename)
                 publishedName = photo.filename
-                val cleanup = commit(files, index, index.entries.filterNot { it == previous } + photo, checkpoint, reserveNextWrite = true) {
+                val cleanup = commit(files, index, if (previous == null) index.entries + photo else index.entries.map { if (it == previous) photo else it }, checkpoint, reserveNextWrite = true) {
                     committed = true
                 }
                 EndPhoto(photo, image, pendingCleanup = cleanup.pendingCount())
@@ -242,12 +288,13 @@ internal class PhotoStorage(
                     val added = Instant.parse(input.readUTF())
                     val role = PhotoRole.valueOf(input.readUTF())
                     val photo = PhotoAssociation(id, subject, mediaId, PhotoFingerprint(photoHash, length), format, width, height, added, role)
-                    if (version == 1) photo else photo.copy(calibration = input.calibration(photo))
+                    val calibrated = if (version == 1) photo else photo.copy(calibration = input.calibration(photo))
+                    if (version < 3) calibrated else calibrated.copy(annotations = input.annotations(calibrated))
                 }
                 require(input.read() == -1)
                 require(entries.map { it.id }.toSet().size == size && entries.map { it.mediaId }.toSet().size == size)
-                val after = entries.filter { it.role == PhotoRole.AFTER }
-                require(after.map { it.subject }.toSet().size == after.size)
+                val exclusive = entries.filter { it.role != PhotoRole.ADDITIONAL }
+                require(exclusive.distinctBy { it.subject to it.role }.size == exclusive.size)
                 return PhotoIndex(workspace, generation, entries)
             }
         } catch (error: PhotoProblem) {
@@ -274,7 +321,10 @@ internal class PhotoStorage(
         }
         val next = current.copy(generation = current.generation + 1, entries = entries)
         val bytes = encode(next)
-        val metadataSpace = bytes.size * if (reserveNextWrite) 2L else 1L
+        // Leave room for the next removal even when a growing annotation list dominates the index.
+        val oldIndexBytes = if (current.generation == 0L) 0 else files.sizeOnDisk("index-${current.generation}.bin")
+        val metadataSpace = if (reserveNextWrite) bytes.size * 2L
+            else bytes.size + maxOf(0L, bytes.size - oldIndexBytes)
         if (metadataSpace > quota - usage(files)) throw PhotoProblem("Le quota de l’espace photo est atteint.")
         val stage = stageName()
         try {
@@ -321,6 +371,7 @@ internal class PhotoStorage(
                 out.writeUTF(entry.added.toString())
                 out.writeUTF(entry.role.name)
                 out.calibration(entry.calibration)
+                out.annotations(entry.annotations)
             }
         }
         if (bytes.size() > INDEX_LIMIT) throw PhotoProblem("L’index photo dépasse la taille admise.")

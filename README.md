@@ -35,9 +35,9 @@ Les archives personnelles restent hors du dépôt Git. Les tests versionnés uti
 - [Feuille de route](docs/roadmap.md)
 - [Étude du résumé statistique Android](docs/statistiques-android.md)
 
-## Associer une photo à une volée
+## Photos et repères d’une volée
 
-Ouvrir une volée, cliquer sur **Photo de la volée…**, puis sur **Ajouter une photo…**.
+Ouvrir une volée, cliquer sur **Photo de la volée…**, puis sur **Ajouter…**. Choisir la photo principale après la volée, la vue avant ou une vue complémentaire. Les flèches passent d’une vue à l’autre. Le menu de la vue permet aussi de changer son rang.
 Desktop affiche un aperçu et conserve une copie privée du JPEG ou PNG original.
 Une sauvegarde sportive déplacée ou copiée à l’identique retrouve la même association.
 Un réexport dont les octets diffèrent ouvre un instantané distinct.
@@ -47,6 +47,8 @@ la copie. **Retirer l’association** demande confirmation et retire la copie lo
 L’archive et la photo choisies restent en lecture seule. Sous Windows, l’association
 persiste et l’aperçu à la réouverture demande une resélection vérifiée.
 Voir les [formats admis et les contrôles D3a](docs/validation-desktop.md#recette-d3a).
+
+**Annoter / consulter** ouvre l’original orienté. Un clic place le repère sélectionné ou le déplace. Choisir **Nouveau** pour ajouter un autre repère. La note est facultative. **Enregistrer** conserve le lot de modifications. Une calibration contrôlée permet d’afficher les impacts actifs de la volée sur les deux vues. Les cercles orange sont les repères humains, les carrés verts les impacts archivés et les anneaux turquoise le profil. [Associations et repères D3c](docs/adr/011-vues-et-annotations-photo.md)
 
 ## Calibrer une photo
 

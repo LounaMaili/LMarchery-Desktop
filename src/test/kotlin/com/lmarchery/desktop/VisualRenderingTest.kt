@@ -495,6 +495,38 @@ class VisualRenderingTest {
         } finally { scene.close() }
     }
 
+    @Test fun photoMarksAndArchivedPointsHaveDistinctPositionsInBothViews(): Unit = runBlocking {
+        val size = PixelSize(160,160)
+        val layer = PhotoLayer(previewBitmap(java.awt.image.BufferedImage(160,160,
+            java.awt.image.BufferedImage.TYPE_INT_RGB)), PhotoPoint(0.0,0.0), 1)
+        val draft = CalibrationDraft(marks = mapOf(Landmark.CENTER to PhotoPoint(80.0,80.0),
+            Landmark.RIGHT to PhotoPoint(120.0,80.0), Landmark.TOP to PhotoPoint(80.0,40.0),
+            Landmark.LEFT to PhotoPoint(40.0,80.0)))
+        val fit = assessCalibration(draft,size)
+        val mark = PhotoAnnotation(java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), PhotoOrientation.NORMAL,
+            PhotoPoint(60.0,80.0), "", null)
+        val decoration = PhotoOverlay(listOf(mark), null, listOf(PhotoPoint(.5,0.0)))
+        val view = PhotoViewport(size, size, PhotoPoint(80.0,80.0),1.0,0)
+        var rectified by mutableStateOf(false)
+        val target = ClassicTargetFixtures.classic40
+        val scene = ImageComposeScene(160,160,Density(1f),coroutineContext = coroutineContext) {
+            if (rectified) RectifiedCanvas(layer.bitmap,target,false,decoration,fit,size)
+            else CalibrationCanvas(view,layer,null,target,fit,draft,Landmark.CENTER,false,{}, { _,_ -> }, {}, decoration)
+        }
+        fun assertInk(img: java.awt.image.BufferedImage, x: Int, rgb: Int) {
+            assertTrue((x-8..x+8).any { u -> (72..88).any { v -> (img.getRGB(u,v) and 0xffffff) == rgb } })
+        }
+        try {
+            val original = render(scene, "reperes-originaux")
+            assertInk(original,60,0xffab46)
+            assertInk(original,100,0x77ff7f)
+            rectified = true
+            val square = render(scene, "reperes-redresses")
+            assertInk(square,40,0xffab46)
+            assertInk(square,120,0x77ff7f)
+        } finally { scene.close() }
+    }
+
     @Test fun rectifiedViewReusesOnlyTheCurrentPhotoAndFit(@TempDir directory: Path): Unit = runBlocking {
         fun solid(color: Int) = java.awt.image.BufferedImage(120,120,java.awt.image.BufferedImage.TYPE_INT_RGB).apply {
             setRGB(0,0,120,120,IntArray(120*120) { color },0,120)

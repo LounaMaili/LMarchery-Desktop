@@ -22,7 +22,10 @@ class StoredCalibrationTest {
         ImageIO.write(BufferedImage(width, 64, BufferedImage.TYPE_INT_RGB), "png", it.toFile())
     }
 
-    @Test fun migrationFromIndependentV1FixtureIsAtomicAndPreservesAssociationsAndBytes() {
+    @Test fun migrationFromIndependentV1FixtureIsAtomicAndPreservesAssociationsAndBytes() = migrate(1)
+    @Test fun migrationFromCalibratedV2IsAtomicAndPreservesOtherCalibrations() = migrate(2)
+
+    private fun migrate(version: Int) {
         val original = image("original.png")
         val bytes = Files.readAllBytes(original)
         val store = PhotoStorage(root)
@@ -30,13 +33,16 @@ class StoredCalibrationTest {
         val workspace = UUID.randomUUID()
         val entries = listOf(key, key.copy(archiveHash = "b".repeat(64))).map { subject ->
             PhotoAssociation(UUID.randomUUID(), subject, UUID.randomUUID(), PhotoFingerprint(bytes.sha256(), bytes.size.toLong()),
-                PhotoFormat.PNG, 64, 64, Instant.EPOCH).also { Files.write(root.resolve(it.filename), bytes) }
+                PhotoFormat.PNG, 64, 64, Instant.EPOCH).let { photo ->
+                    if (version == 1) photo else photo.copy(calibration = StoredCalibration(UUID.randomUUID(), 3, photo.id,
+                        photo.fingerprint.sha256, PhotoOrientation.NORMAL, frontal, CalibrationQuality.CHECKED))
+                }.also { Files.write(root.resolve(it.filename), bytes) }
         }
         val old = root.resolve("index-7.bin")
         DataOutputStream(Files.newOutputStream(old)).use { out ->
             fun uuid(id: UUID) { out.writeLong(id.mostSignificantBits); out.writeLong(id.leastSignificantBits) }
             out.writeInt(0x4c4d5033)
-            out.writeInt(1)
+            out.writeInt(version)
             uuid(workspace)
             out.writeLong(7)
             out.writeInt(entries.size)
@@ -55,6 +61,7 @@ class StoredCalibrationTest {
                 out.writeInt(64)
                 out.writeUTF(Instant.EPOCH.toString())
                 out.writeUTF("AFTER")
+                if (version == 2) out.calibration(e.calibration)
             }
         }
         val oldBytes = Files.readAllBytes(old)
@@ -68,7 +75,7 @@ class StoredCalibrationTest {
         assertFalse(Files.exists(root.resolve("index-8.bin")))
         val saved = store.saveCalibration(entries.first(), PhotoOrientation.NORMAL, frontal)
         assertEquals(CalibrationQuality.CHECKED, saved.calibration!!.quality)
-        assertEquals(1, saved.calibration.revision)
+        assertEquals(if (version == 1) 1L else 4L, saved.calibration.revision)
         assertEquals(saved, PhotoStorage(root).read(key).association)
         assertEquals(entries.last(), store.read(entries.last().subject).association)
         assertContentEquals(bytes, Files.readAllBytes(original))
@@ -78,7 +85,7 @@ class StoredCalibrationTest {
             frontal.copy(marks = frontal.marks + (Landmark.RIGHT to frontal.marks.getValue(Landmark.CENTER)))) }
         assertEquals(saved, store.read(key).association)
         val corrected = store.saveCalibration(saved, PhotoOrientation.NORMAL, frontal.rotate())
-        assertEquals(2, corrected.calibration!!.revision)
+        assertEquals(saved.calibration.revision + 1, corrected.calibration!!.revision)
         assertEquals(saved.calibration.id, corrected.calibration.id)
         assertEquals(CalibrationQuality.UNCERTAIN, corrected.calibration.quality)
         val recovered = store.recover(corrected, original).association!!

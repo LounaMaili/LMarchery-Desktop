@@ -96,6 +96,8 @@ L’éditeur D3b passe au calcul géométrique indépendant les repères de la p
 orientée. Le lecteur régional fournit des pixels bornés et leur position dans
 l’original. Le stockage privé v2 rattache la révision à l’association et à
 l’empreinte de l’image. [ADR 010](adr/010-calibration-photo-d3b.md)
+D3c organise les vues de chaque volée dans l’index privé v3. Chaque vue possède ses propres repères, sa calibration et un affichage facultatif des impacts actifs archivés. [ADR 011](adr/011-vues-et-annotations-photo.md)
+
 
 ## Connexion temps réel — phase ultérieure
 
